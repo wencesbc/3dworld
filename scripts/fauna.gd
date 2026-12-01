@@ -68,7 +68,9 @@ func _init() -> void:
 func set_planet(terrain: Terrain) -> void:
 	clear()
 	_terrain = terrain
-	genomes = AnimalGenome.for_planet(terrain.params) if terrain.params.is_living() else []
+	genomes.clear()
+	if terrain.params.is_living():
+		genomes = AnimalGenome.for_planet(terrain.params)
 	for g in genomes:
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
