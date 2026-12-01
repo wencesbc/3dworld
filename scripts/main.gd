@@ -35,6 +35,13 @@ var _sun_mode := 0
 
 
 func _ready() -> void:
+	if not ClassDB.class_exists("CSharpScript"):
+		set_process(false)
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		set_process_unhandled_key_input(false)
+		_report_missing_dotnet()
+		return
 	RenderingServer.set_debug_generate_wireframes(true)
 
 	environment = Environment.new()
@@ -80,6 +87,24 @@ func _ready() -> void:
 		elif argument.begins_with("--preset="):
 			preset = argument.trim_prefix("--preset=")
 	generate(seed_text, preset)
+
+
+## The terrain generator is C#: the standard Godot build cannot run it.
+func _report_missing_dotnet() -> void:
+	var message := "Este proyecto necesita Godot .NET (la versión estándar no ejecuta C#).\n" \
+		+ "Descárgala en https://godotengine.org/download (\".NET\")\n" \
+		+ "En Arch/CachyOS: paquete godot-mono, se ejecuta con 'godot-mono'."
+	push_error(message)
+	var label := Label.new()
+	label.text = message
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var layer := CanvasLayer.new()
+	layer.add_child(label)
+	add_child(layer)
+	if DisplayServer.get_name() == "headless":
+		get_tree().quit(1)
 
 
 ## A seed can be a number or any text. `preset` fixes the physics of a real

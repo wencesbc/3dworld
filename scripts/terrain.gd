@@ -6,7 +6,10 @@ class_name Terrain
 ## Absolute positions are PackedFloat64Array [x, y, z]; Vector3 is 32-bit.
 
 const FINEST := 4.0                       # shortest noise wavelength, meters
-const Generator := preload("res://csharp/TerrainGenerator.cs")
+## Loaded at run time, not preloaded: a Godot build without .NET cannot parse
+## .cs files, and a preload would break every script that depends on this one
+## before main.gd can explain what is wrong.
+const GENERATOR_PATH := "res://csharp/TerrainGenerator.cs"
 
 var params: PlanetParams
 var generator: RefCounted                 # C#: height field and chunk meshes
@@ -32,7 +35,7 @@ func _init(p_params: PlanetParams) -> void:
 		+ params.canyon_depth + params.basin_depth + params.hill_height * 2.0 + craters + 500.0)
 	max_height = params.mountain_height * 1.2 + params.interior_height + params.volcano_height * 1.4 \
 		+ params.hill_height * 2.0 + craters * 0.4 + params.giant_volcano * 1.1 + params.basin_depth * 0.2
-	generator = Generator.new()
+	generator = load(GENERATOR_PATH).new()
 	generator.Setup(params)
 	_height_samples = generator.SortedHeights(6000, 20000.0)
 	water_enabled = params.liquid != PlanetPhysics.Liquid.NONE

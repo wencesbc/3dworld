@@ -18,26 +18,49 @@ La semilla decide la estrella, la órbita y la masa. De ahí salen la gravedad, 
 
 ## Requisitos
 
-- [Godot 4.7.2, versión .NET](https://godotengine.org/download). La versión estándar no puede ejecutar el proyecto.
-- SDK de .NET 10.
+- [Godot 4.7.2, versión .NET](https://godotengine.org/download). La versión estándar no puede ejecutar el proyecto: si la usas, muestra un aviso y no genera nada.
+- [SDK de .NET 10](https://dotnet.microsoft.com/download).
 
-Solo se ha probado en macOS con un Apple M4 Pro.
+Funciona en macOS, Windows y Linux. Probado en macOS (Apple M4 Pro) y Linux (CachyOS, NVIDIA RTX 3080 Ti, Vulkan).
 
 ## Ejecutar
 
-Con el editor: abre `project.godot` en Godot .NET y pulsa F5.
+Con el editor: abre `project.godot` en Godot .NET y pulsa F5. El editor compila el C# solo.
 
-Desde la terminal (macOS):
+Desde la terminal, primero indica dónde está Godot .NET:
+
+| Sistema | Ejecutable |
+|---|---|
+| macOS | `/Applications/Godot_mono.app/Contents/MacOS/Godot` |
+| Windows | `Godot_v4.7.2-stable_mono_win64.exe` (en la carpeta donde lo descomprimiste) |
+| Linux (descarga oficial) | `Godot_v4.7.2-stable_mono_linux.x86_64` |
+| Arch / CachyOS | `godot-mono` (paquete `godot-mono`; ojo, `godot` es la versión sin .NET) |
+
+macOS y Linux (bash/zsh):
 
 ```bash
 git clone https://github.com/wencesbc/3dworld.git
 cd 3dworld
-GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot
+GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot   # o la ruta de tu sistema
 
 dotnet build 3dworld.csproj
 "$GODOT" --headless --path . --import   # solo la primera vez
 "$GODOT" --path .
 ```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/wencesbc/3dworld.git
+cd 3dworld
+$GODOT = "C:\ruta\a\Godot_v4.7.2-stable_mono_win64.exe"
+
+dotnet build 3dworld.csproj
+& $GODOT --headless --path . --import   # solo la primera vez
+& $GODOT --path .
+```
+
+Si la primera importación en modo `--headless` se cierra con un error, repítela: es un fallo de Godot al importar desde cero, la segunda vez termina bien.
 
 El proyecto arranca en el preset Tierra. Para empezar con otro:
 
@@ -46,7 +69,7 @@ El proyecto arranca en el preset Tierra. Para empezar con otro:
 "$GODOT" --path . -- --seed=2684
 ```
 
-La semilla puede ser un número o cualquier texto.
+En PowerShell, igual con `& $GODOT` en lugar de `"$GODOT"`. La semilla puede ser un número o cualquier texto.
 
 ## Controles
 

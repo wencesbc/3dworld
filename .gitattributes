@@ -1,0 +1,8 @@
+# Same line endings on macOS, Linux and Windows; Godot writes LF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.wav binary
+*.ogg binary
+*.exr binary
+*.hdr binary
