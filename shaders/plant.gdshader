@@ -53,7 +53,7 @@ void vertex() {
 	sun_through = atmo_sunlight(dot(normalize(world_up), light_direction));
 	// The whole plant shares the light at its foot: a few steps are enough.
 	if (size > 0.0) {
-		sun_through *= relief_light(base + normalize(world_up) * 2.0, light_direction, 16);
+		sun_through *= relief_light(base + normalize(world_up) * 2.0, light_direction, relief_steps);
 	}
 	air_through = vec3(1.0);
 	air_light = vec3(0.0);

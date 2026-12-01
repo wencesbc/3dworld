@@ -11,6 +11,8 @@ uniform float lod_scale = 1.0;
 // The last ring of a kind has nothing to fade into: its plants shrink away
 // instead of dissolving, which hides the dither on big near plants.
 uniform bool far_shrinks = false;
+// Steps of the relief shadow march, per vertex.
+uniform int relief_steps = 16;
 
 // x: share kept by the near edge, y: by the far edge; zero outside the ring.
 vec2 ring_keep(float distance_to_eye) {

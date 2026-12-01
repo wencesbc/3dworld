@@ -88,8 +88,11 @@ public partial class TerrainGenerator
 	/// <param name="spacing">Mean distance between candidate plants, meters.</param>
 	/// <param name="undergrowth">Grass and bushes instead of trees.</param>
 	/// <param name="seaLevel">Nothing grows below it.</param>
+	/// <param name="keep">Share of the trees kept, always the same ones; the
+	/// rest of them grow to cover about the same ground. For distant rings.</param>
 	public Godot.Collections.Dictionary GeneratePlants(
-		int face, int level, int ix, int iy, int baseLevel, double spacing, bool undergrowth, double seaLevel)
+		int face, int level, int ix, int iy, int baseLevel, double spacing, bool undergrowth, double seaLevel,
+		double keep)
 	{
 		var buffers = new List<float>[PlantKinds];
 		for (int i = 0; i < PlantKinds; i++)
@@ -106,7 +109,7 @@ public partial class TerrainGenerator
 		for (int cy = 0; cy < children; cy++)
 			for (int cx = 0; cx < children; cx++)
 				PlantCell(face, Math.Max(level, baseLevel), (long)ix * children + cx, (long)iy * children + cy,
-					spacing, undergrowth, seaLevel, ox, oy, oz, buffers);
+					spacing, undergrowth, seaLevel, keep, ox, oy, oz, buffers);
 
 		var result = new Godot.Collections.Array();
 		foreach (var buffer in buffers)
@@ -119,9 +122,11 @@ public partial class TerrainGenerator
 	}
 
 	private void PlantCell(
-		int face, int level, long ix, long iy, double spacing, bool undergrowth, double seaLevel,
+		int face, int level, long ix, long iy, double spacing, bool undergrowth, double seaLevel, double keep,
 		double ox, double oy, double oz, List<float>[] buffers)
 	{
+		// Grown so that fewer crowns cover about as much.
+		double thinned = Math.Pow(keep, -0.35);
 		double span = 2.0 / (1L << level);
 		double u0 = -1.0 + span * ix;
 		double v0 = -1.0 + span * iy;
@@ -149,6 +154,8 @@ public partial class TerrainGenerator
 			for (int i = 0; i < count; i++)
 			{
 				ulong h = Hash(ix * count + i, iy * count + j, face, key);
+				if (keep < 1.0 && Unit01(Hash(ix * count + i, iy * count + j, face + 3, key), 0) >= keep)
+					continue;
 				double fx = (i + Unit01(h, 0)) / count;
 				double fy = (j + Unit01(h, 1)) / count;
 				double m = Lerp(Lerp(moisture[0], moisture[1], fx), Lerp(moisture[2], moisture[3], fx), fy);
@@ -199,6 +206,7 @@ public partial class TerrainGenerator
 				double scale = 0.65 + 0.7 * Unit01(h, 5);
 				// Plants near the cold limit stay small.
 				scale *= Lerp(0.5, 1.0, SmoothStep(268.0, 279.0, temperature));
+				scale *= thinned;
 				AddInstance(buffers[kind], dx, dy, dz, height - 0.15 * scale, ox, oy, oz,
 					scale, Hash(iy * count + j, ix * count + i, face + 7, key));
 			}

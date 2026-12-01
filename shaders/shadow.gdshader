@@ -42,7 +42,7 @@ void vertex() {
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(position, 1.0);
 	// No plant shadow inside the shadow of a mountain.
 	if (fade > 0.0) {
-		fade *= relief_light(base + up * 2.0, light_direction, 12);
+		fade *= relief_light(base + up * 2.0, light_direction, relief_steps);
 	}
 	if (fade <= 0.0) {
 		POSITION = vec4(0.0);

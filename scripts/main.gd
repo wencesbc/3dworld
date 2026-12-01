@@ -394,17 +394,14 @@ func _process(delta: float) -> void:
 	view.update_camera(delta)
 	planet.underwater = walking and street.water_depth > 0.0 and planet.terrain.water_enabled
 	planet.update_view(view.eye, -view.basis.z)
-	# Plants gather around the observer, or around the point the map looks at.
-	var focus: PackedFloat64Array = view.eye
-	var clearance: float = view.ground_clearance
-	if not walking:
-		focus = planet.terrain.geodetic_to_ecef(camera.lat, camera.lon, camera.target_height)
-		clearance = camera.distance
+	# Plants are drawn in rings around the eye; on the map, only close to the
+	# point it looks at.
+	var clearance: float = view.ground_clearance if walking else camera.distance
 	# On the map the camera looks at things about its distance away.
 	var reach: float = view.ground_clearance if walking else maxf(camera.ground_clearance, camera.distance * 0.5)
 	relief.update(view.lat, view.lon, reach, view.eye)
 	vegetation.set_field_of_view(street.fov if walking else StreetView.DEFAULT_FOV)
-	vegetation.update_view(view.eye, focus, clearance)
+	vegetation.update_view(view.eye, clearance)
 	_update_atmosphere(view)
 	_update_minimap()
 	_update_hud()

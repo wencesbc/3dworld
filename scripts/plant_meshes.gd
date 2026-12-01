@@ -43,9 +43,7 @@ func _grow(g: PlantGenome) -> void:
 	match g.form:
 		PlantGenome.Form.TIERS:
 			if not detailed:
-				_trunk(Vector3.ZERO, top * 0.2, r, r * 0.6, 3)
-				_cone(h * 0.1, h * 0.6, s * 0.9, 6, 0.8)
-				_cone(h * 0.45, h, s * 0.6, 6, 0.95)
+				_cone(h * 0.1, h, s * 0.9, 6, 0.85)
 				return
 			_trunk(Vector3.ZERO, top * 0.8, r, r * 0.15)
 			var tiers := clampi(g.branches, 4, 9) if full else clampi(g.branches, 3, 5)
@@ -56,7 +54,7 @@ func _grow(g: PlantGenome) -> void:
 		PlantGenome.Form.CROWN:
 			if not detailed:
 				_trunk(Vector3.ZERO, top * 0.5, r, r * 0.5, 3)
-				_blob(top * 0.65, Vector3(s, h * 0.36, s), 0.92, true)
+				_spindle(top * 0.65, Vector3(s, h * 0.36, s), 0.92)
 				return
 			var fork := top * 0.4
 			_trunk(Vector3.ZERO, fork, r, r * 0.65)
@@ -69,7 +67,7 @@ func _grow(g: PlantGenome) -> void:
 		PlantGenome.Form.UMBRELLA:
 			if not detailed:
 				_trunk(Vector3.ZERO, top * 0.8, r, r * 0.5, 3)
-				_blob(top * 0.82, Vector3(s, h * 0.18, s), 0.92, true)
+				_spindle(top * 0.82, Vector3(s, h * 0.18, s), 0.92)
 				return
 			var fork := top * 0.5
 			_trunk(Vector3.ZERO, fork, r, r * 0.65)
@@ -87,8 +85,7 @@ func _grow(g: PlantGenome) -> void:
 					_frond(lean, TAU * i / (g.branches + 4) + _rng.randf() * 0.4,
 						s * _rng.randf_range(1.0, 1.5), h * _rng.randf_range(0.08, 0.2), s * 0.2 * g.leaf, 7 if full else 3)
 			else:
-				_trunk(Vector3.ZERO, lean, r, r * 0.5, 3)
-				_blob(lean, Vector3(s, h * 0.14, s), 0.9, false)
+				_spindle(lean, Vector3(s, h * 0.14, s), 0.9)
 		PlantGenome.Form.CAPS:
 			var count := maxi(g.branches / 2, 1) if detailed else 1
 			for i in count:
@@ -107,8 +104,7 @@ func _grow(g: PlantGenome) -> void:
 				_spike(foot, Vector3(foot.x * 0.3, h * size, foot.z * 0.3), s * 0.28 * size, 6 if full else 4)
 		PlantGenome.Form.ORBS:
 			if not detailed:
-				_trunk(Vector3.ZERO, top * 0.6, r * 0.6, r * 0.3, 3)
-				_blob(top * 0.75, Vector3(s * 0.7, h * 0.25, s * 0.7), 0.95, true)
+				_spindle(top * 0.75, Vector3(s * 0.7, h * 0.25, s * 0.7), 0.95)
 				return
 			for i in g.branches:
 				var angle := TAU * i / g.branches
@@ -137,7 +133,7 @@ func _grow(g: PlantGenome) -> void:
 					var out := Vector3(cos(i * 2.7), 0.0, sin(i * 2.7)) * s * 0.55
 					_clump(out + Vector3(0.0, h * 0.27, 0.0), Vector3(s * 0.5, h * 0.35, s * 0.5), 1.0, g.leaf)
 			else:
-				_blob(Vector3(0.0, h * 0.45, 0.0), Vector3(s, h * 0.65, s), 0.85, false)
+				_spindle(Vector3(0.0, h * 0.45, 0.0), Vector3(s, h * 0.65, s), 0.85)
 		PlantGenome.Form.TUFT:
 			for i in 11:
 				var angle := i * 2.4
@@ -334,6 +330,16 @@ func _cone(base: float, tip: float, radius: float, sides: int, shade: float) -> 
 			(a + up).normalized(), (b + up).normalized(), Vector3.UP, low, low, high)
 
 
+## A rounded crown for distant plants: a six-sided bipyramid, rounder than an
+## octahedron for half the triangles of a subdivided one.
+func _spindle(center: Vector3, radius: Vector3, shade: float) -> void:
+	for i in 6:
+		var a := Vector3(cos(TAU * i / 6.0), 0.0, sin(TAU * i / 6.0))
+		var b := Vector3(cos(TAU * (i + 1) / 6.0), 0.0, sin(TAU * (i + 1) / 6.0))
+		_leaf(center, radius, shade, a, b, Vector3.UP)
+		_leaf(center, radius, shade, b, a, Vector3.DOWN)
+
+
 ## An ellipsoid from an octahedron, subdivided once when `smooth`.
 func _blob(center: Vector3, radius: Vector3, shade: float, smooth: bool) -> void:
 	var axes := [Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Vector3.FORWARD]
@@ -368,12 +374,30 @@ func _triangle(a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc:
 	_colors.append_array([ca, cb, cc])
 
 
+## Indexed: corners with the same position, normal and color are shared, so
+## the GPU shades them once.
 func _commit() -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var seen := {}
+	for k in _vertices.size():
+		var key := [_vertices[k], _normals[k], _colors[k]]
+		var index: int = seen.get(key, -1)
+		if index == -1:
+			index = vertices.size()
+			seen[key] = index
+			vertices.append(_vertices[k])
+			normals.append(_normals[k])
+			colors.append(_colors[k])
+		indices.append(index)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _vertices
-	arrays[Mesh.ARRAY_NORMAL] = _normals
-	arrays[Mesh.ARRAY_COLOR] = _colors
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	# Float colors: shades go above 1.
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

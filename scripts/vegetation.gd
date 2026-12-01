@@ -22,6 +22,8 @@ class Layer:
 	var far_band := 0.0                   # fade out over [far - far_band, far]
 	var undergrowth := false
 	var detail := PlantMeshes.Detail.FULL
+	var keep := 1.0                       # share of the trees drawn
+	var relief_steps := 16                # shadow of the relief, per vertex
 	var level := 0
 	var base_level := 0
 	var meshes: Array[Mesh] = []
@@ -46,7 +48,7 @@ class Job:
 
 	func run() -> void:
 		data = terrain.generator.GeneratePlants(key.x, layer.level, key.y, key.z,
-			layer.base_level, layer.spacing, layer.undergrowth, sea)
+			layer.base_level, layer.spacing, layer.undergrowth, sea, layer.keep)
 
 
 var terrain: Terrain
@@ -82,6 +84,9 @@ func _init() -> void:
 		layer.far_band = spec[6]
 		layer.undergrowth = spec[7]
 		layer.detail = spec[8]
+		# Distant woods merge into a canopy: half the trees, a cheaper shadow.
+		layer.keep = 0.5 if layer.detail == PlantMeshes.Detail.FAR else 1.0
+		layer.relief_steps = [16, 10, 6][layer.detail]
 		layer.material.shader = preload("res://shaders/plant.gdshader")
 		_set_range(layer.material, layer)
 		_layers.append(layer)
@@ -139,6 +144,7 @@ func _set_range(material: ShaderMaterial, layer: Layer) -> void:
 	material.set_shader_parameter("layer_far", layer.far)
 	material.set_shader_parameter("near_band", layer.near_band)
 	material.set_shader_parameter("far_band", layer.far_band)
+	material.set_shader_parameter("relief_steps", layer.relief_steps)
 	# Grass and the farthest trees have no ring behind them.
 	material.set_shader_parameter("far_shrinks", layer.undergrowth or layer.detail == PlantMeshes.Detail.FAR)
 
@@ -186,8 +192,8 @@ func clear() -> void:
 	pending_count = 0
 
 
-## `focus` is the point plants gather around, `eye` the camera; both absolute.
-func update_view(eye: PackedFloat64Array, focus: PackedFloat64Array, clearance: float) -> void:
+## `eye` is the absolute camera position: rings are measured from it.
+func update_view(eye: PackedFloat64Array, clearance: float) -> void:
 	if not visible or clearance > MAX_CLEARANCE:
 		if plant_count > 0 or not _jobs.is_empty() or not _layers[0].cells.is_empty():
 			clear()
@@ -197,9 +203,12 @@ func update_view(eye: PackedFloat64Array, focus: PackedFloat64Array, clearance: 
 		_sea = terrain.water_level()
 
 	_collect()
+	# Height of the eye over the ground below it.
+	var below := terrain.ecef_to_latlon(eye)
+	var clearance_sq := maxf(terrain.altitude(eye) - terrain.height_at(below.x, below.y, 50.0), 0.0) ** 2
 	var requests := []
 	for layer in _layers:
-		var wanted := _cells_around(layer, focus)
+		var wanted := _cells_around(layer, eye, clearance_sq)
 		for key in layer.cells.keys():
 			var cell: Cell = layer.cells[key]
 			if not wanted.has(key) and cell.node != null:
@@ -233,11 +242,11 @@ func _level_for(size: float) -> int:
 	return maxi(0, roundi(log(terrain.a * PI / 2.0 / size) / log(2.0)))
 
 
-## Cells within the reach of a layer: key -> distance to the focus.
-func _cells_around(layer: Layer, focus: PackedFloat64Array) -> Dictionary:
-	var x := focus[0] / terrain.a
-	var y := focus[1] / terrain.b
-	var z := focus[2] / terrain.a
+## Cells within the reach of a layer: key -> distance to the eye.
+func _cells_around(layer: Layer, eye: PackedFloat64Array, clearance_sq: float) -> Dictionary:
+	var x := eye[0] / terrain.a
+	var y := eye[1] / terrain.b
+	var z := eye[2] / terrain.a
 	var length := sqrt(x * x + y * y + z * z)
 	var here := PlanetChunk.locate(x / length, y / length, z / length)
 	var face: int = here[0]
@@ -265,9 +274,14 @@ func _cells_around(layer: Layer, focus: PackedFloat64Array) -> Dictionary:
 			var dy: float = (c[1] - y / length) * terrain.a
 			var dz: float = (c[2] - z / length) * terrain.a
 			var distance := sqrt(dx * dx + dy * dy + dz * dz)
+			# Rings are measured in 3D: high up, the ground is further away.
+			distance = sqrt(distance * distance + clearance_sq)
+			if distance >= far + size * 0.75:
+				continue
 			# Cells wholly inside the near edge would draw nothing.
-			if distance < far + size * 0.75 and distance + size * 0.75 > near:
-				result[Vector3i(there[0], i, j)] = distance
+			if distance + size * 0.75 < near:
+				continue
+			result[Vector3i(there[0], i, j)] = distance
 	return result
 
 

@@ -145,7 +145,7 @@ Las posiciones se calculan en 64 bits y la cámara permanece en el origen, para 
 
 ## Limitaciones conocidas
 
-- Los bosques densos pueden bajar a unos 50 FPS en el equipo de prueba (`K` oculta las plantas).
+- Los bosques densos son la vista más pesada (`K` oculta las plantas).
 - Los ríos se ven escalonados a media distancia y no hay erosión real.
 - Las montañas no proyectan sombra; la sombra de árboles y rocas es aproximada.
 - La lluvia y la nieve no mojan ni se acumulan.
