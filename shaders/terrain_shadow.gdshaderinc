@@ -56,6 +56,11 @@ float relief_light(vec3 position, vec3 light, int steps) {
 	if (!starts_near && max(abs(pf.x), abs(pf.y)) >= outer) {
 		return 1.0;
 	}
+	// Distant meshes are coarser than the maps and sink below them on ridges
+	// and slopes: the ray starts no lower than the map, or the ground would
+	// shadow itself.
+	pn.z = max(pn.z, relief_ground(relief_near, pn.xy, near_extent));
+	pf.z = max(pf.z, relief_ground(relief_far, pf.xy, far_extent));
 	// The ray reaches the far edge of the far map in `steps` growing steps.
 	float t = 2.0 * (starts_near ? near_cell : far_cell);
 	float growth = pow(far_extent * 0.5 / t, 1.0 / float(steps));
