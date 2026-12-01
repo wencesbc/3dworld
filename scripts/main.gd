@@ -184,6 +184,8 @@ func view_code() -> String:
 		["sea", n.call(terrain.sea_level, 1)],
 		["light", _sun_mode],
 		["weather", weather.forced],
+		["wet", n.call(weather.ground_wet, 3)],
+		["snowfall", n.call(weather.ground_snow, 3)],
 		["on", ViewCode.flags({
 			"w": terrain.water_enabled, "a": _atmosphere, "c": _clouds,
 			"k": vegetation.visible, "x": _exaggerate,
@@ -214,6 +216,9 @@ func apply_view_code(code: String) -> bool:
 	clock.rate_index = clampi(int(num.call("rate", clock.rate_index)), 0, SunClock.RATES.size() - 1)
 	_sun_mode = clampi(int(num.call("light", _sun_mode)), 0, 2)
 	weather.forced = clampi(int(num.call("weather", 0)), 0, Weather.FORCED_NAMES.size() - 1)
+	# Kept by the first weather update, which only adds what is falling.
+	weather.ground_wet = clampf(num.call("wet", 0.0), 0.0, 1.0)
+	weather.ground_snow = clampf(num.call("snowfall", 0.0), 0.0, 1.0)
 	if f.has("on"):
 		var on: String = f["on"]
 		terrain.water_enabled = "w" in on and terrain.params.liquid != PlanetPhysics.Liquid.NONE
@@ -472,6 +477,8 @@ func _update_weather(view: Camera3D, under: Vector3, height: float, daylight: fl
 	# A jump to another place brings its weather at once.
 	var jumped := _weather_spot.distance_to(Vector2(lat, lon)) > 0.01
 	_weather_spot = Vector2(lat, lon)
+	if jumped and _weather_settled:
+		weather.forget_ground()
 	weather.update(lat, lon, clock.hours, clock.season_strength(), get_process_delta_time(),
 		jumped or not _weather_settled)
 	_weather_settled = true
@@ -502,6 +509,8 @@ func _update_weather(view: Camera3D, under: Vector3, height: float, daylight: fl
 		material.set_shader_parameter("weather_color", Appearance.as_vector(murk))
 		material.set_shader_parameter("weather_dim", dim)
 		material.set_shader_parameter("lightning", weather.flash * below)
+		material.set_shader_parameter("ground_wet", weather.ground_wet if active else 0.0)
+		material.set_shader_parameter("ground_snow", weather.ground_snow if active else 0.0)
 	vegetation.set_parameter("weather_dim", dim)
 	vegetation.set_parameter("wind", weather.wind() if active else 1.0)
 	precipitation.show_weather(weather, terrain.params, below if walking or view.ground_clearance < 300.0 else 0.0,

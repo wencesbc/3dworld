@@ -19,6 +19,18 @@ uniform float weather_visibility = 1.0e9;
 uniform vec3 weather_color = vec3(0.4);   // of the murk
 uniform float weather_dim = 0.0;          // direct light taken away
 uniform float lightning = 0.0;
+// What rain and snow left on the ground around the observer, 0..1.
+uniform float ground_wet = 0.0;
+uniform float ground_snow = 0.0;
+
+// Share of the local wetness or snow that reaches a point (scaled space,
+// planet centered): the weather is local.
+float ground_weather_reach(vec3 point_scaled) {
+	float d = length(normalize(point_scaled) - local_direction) * equator_radius;
+	return 1.0 - smoothstep(15000.0, 40000.0, d);
+}
+
+const vec3 FRESH_SNOW = vec3(0.79, 0.83, 0.9);   // linear
 
 // Rain, snow or dust between the camera and a point `distance` away.
 vec3 weather_apply(vec3 color, float distance_to_eye) {

@@ -88,6 +88,14 @@ void fragment() {
 		color *= 1.0 + speck * seen * (stone ? 0.35 : 0.45);
 	}
 	color = pow(max(color, vec3(0.0)), vec3(2.2));
+	// Snow on what faces up, and rain darkens the rest.
+	if (ground_snow > 0.0 || ground_wet > 0.0) {
+		float reach = ground_weather_reach(camera_scaled + world_position * vec3(1.0, polar_squash, 1.0));
+		float top = smoothstep(0.15, 0.65, dot(normalize(world_normal), up));
+		float snowy = top * smoothstep(0.1, 0.6, ground_snow * reach) * (stone ? 1.0 : 0.85);
+		color *= 1.0 - 0.25 * ground_wet * reach * (1.0 - snowy);
+		color = mix(color, FRESH_SNOW, snowy);
+	}
 
 	float diffuse = max(dot(normal, light_direction), 0.0);
 	// Less light reaches the foot of a plant.

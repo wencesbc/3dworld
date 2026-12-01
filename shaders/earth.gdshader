@@ -196,6 +196,20 @@ void fragment() {
 	}
 	vec3 point_scaled = camera_scaled + world_position * vec3(1.0, polar_squash, 1.0);
 	float ground_pixel = length(fwidth(world_position));
+
+	// Fresh snow settles on level ground first, in patches while thin; rain
+	// darkens the rest and makes it shine.
+	float wet_sheen = 0.0;
+	if (!water && (ground_wet > 0.0 || ground_snow > 0.0)) {
+		float reach = ground_weather_reach(point_scaled);
+		float level_ground = smoothstep(0.55, 0.9, dot(normal, up));
+		float patches = value_noise(detail_position, 7.0) * 0.6 + value_noise(detail_position, 41.0) * 0.4;
+		patches = mix(patches, 0.5, smoothstep(2.0, 20.0, pixel));
+		float snow = smoothstep(patches, patches + 0.12, ground_snow * reach * 1.1) * level_ground;
+		wet_sheen = ground_wet * reach * (1.0 - snow);
+		color *= 1.0 - 0.45 * wet_sheen;
+		color = mix(color, FRESH_SNOW, snow);
+	}
 	diffuse *= 1.0 - 0.55 * cloud_shadow(point_scaled, light_direction, ground_pixel, TIME);
 	// The air reddens a low star, and the sky lights the shade with its color.
 	float sun_mu = dot(up, light_direction);
@@ -223,6 +237,15 @@ void fragment() {
 		float glint = pow(max(dot(shading_normal, halfway), 0.0), 250.0);
 		float strength = mix(0.9, 0.2, smoothstep(5.0e4, 3.0e6, length(world_position)));
 		color += direct * glint * strength * daylight;
+	}
+
+	if (wet_sheen > 0.0) {
+		float fresnel = pow(1.0 - clamp(dot(shading_normal, to_eye), 0.0, 1.0), 5.0);
+		vec3 far_sky = sky_color * (0.25 + 0.5 * globe) * daylight * atmo_strength;
+		// A damp film, not a puddle: a faint sky at grazing angles.
+		color = mix(color, far_sky * 0.7, wet_sheen * (0.02 + 0.14 * fresnel));
+		vec3 halfway = normalize(light_direction + to_eye);
+		color += direct * pow(max(dot(shading_normal, halfway), 0.0), 90.0) * 0.3 * wet_sheen * daylight;
 	}
 
 	// Thick atmospheres hide the ground from space.

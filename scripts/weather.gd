@@ -16,10 +16,15 @@ var storm := 0.0
 var dust := 0.0
 var temperature := 288.0                  # K, where the observer stands
 var flash := 0.0                          # lightning
+# What it leaves on the ground around the observer, 0..1. Follows the time on
+# the planet: rain wets in minutes and dries in hours, snow builds up and melts.
+var ground_wet := 0.0
+var ground_snow := 0.0
 
 var _noise := FastNoiseLite.new()
 var _terrain: Terrain
 var _rng := RandomNumberGenerator.new()
+var _last_hours := -1.0
 
 
 func reset(terrain: Terrain) -> void:
@@ -33,6 +38,14 @@ func reset(terrain: Terrain) -> void:
 	storm = 0.0
 	dust = 0.0
 	flash = 0.0
+	forget_ground()
+
+
+## Somewhere else: the ground there has its own past, guessed from its weather.
+func forget_ground() -> void:
+	ground_wet = 0.0
+	ground_snow = 0.0
+	_last_hours = -1.0
 
 
 ## Whether the planet has anything that can be called weather.
@@ -74,9 +87,30 @@ func update(lat: float, lon: float, hours: float, season: float, delta: float, i
 	storm = lerpf(storm, thunder, rate)
 	dust = lerpf(dust, dusty, rate)
 
+	_update_ground(hours, delta, instant)
+
 	flash = maxf(flash - delta * 6.0, 0.0)
 	if storm > 0.5 and not freezing and _rng.randf() < delta * 0.35 * storm:
 		flash = _rng.randf_range(0.5, 1.0)
+
+
+func _update_ground(hours: float, delta: float, instant: bool) -> void:
+	if instant or _last_hours < 0.0:
+		# Without a past, what is falling now has been falling for a while.
+		ground_wet = maxf(ground_wet, rain)
+		ground_snow = maxf(ground_snow, snow * 0.8)
+		_last_hours = hours
+		return
+	# At least as fast as the default time rate, so paused weather still acts.
+	var passed := clampf(maxf(hours - _last_hours, delta / 60.0), 0.0, 2.0)
+	_last_hours = hours
+	var warm := maxf(temperature - 273.15, 0.0)
+	var melt := warm * 0.08 + rain * 0.5
+	var melted := minf(ground_snow, melt * passed)
+	ground_snow = clampf(ground_snow + snow * 0.6 * passed - melted, 0.0, 1.0)
+	# Melting snow wets the ground too; sun and warmth dry it.
+	var drying := (0.35 + warm * 0.04) * (1.0 - rain)
+	ground_wet = clampf(ground_wet + (rain * 6.0 - drying) * passed + melted * 2.0, 0.0, 1.0)
 
 
 ## How far one can see through what falls or blows, meters.
@@ -112,6 +146,10 @@ func describe() -> String:
 	elif cloudiness > 0.38:
 		sky = "Nubes dispersas"
 	var text := "%s   %.0f °C" % [sky, temperature - 273.15]
+	if ground_snow > 0.25:
+		text += "   suelo nevado"
+	elif ground_wet > 0.3:
+		text += "   suelo mojado"
 	if forced > 0:
 		text += "   (forzado: %s)" % FORCED_NAMES[forced]
 	return text
