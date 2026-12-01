@@ -148,6 +148,62 @@ func _grow(g: PlantGenome) -> void:
 			for i in count:
 				_frond(Vector3(0.0, h * 0.05, 0.0), TAU * i / count, s * _rng.randf_range(0.9, 1.4),
 					-h * _rng.randf_range(0.5, 0.95), s * 0.22 * g.leaf, 5 if full else (3 if detailed else 2))
+		PlantGenome.Form.CRYSTAL:
+			if not detailed:
+				_prism(Vector3.ZERO, Vector3.UP, h, s, 4, 1.0)
+				return
+			# A cluster of prisms leaning out from a common root.
+			var count := g.branches if full else maxi(g.branches / 2, 2)
+			for i in count:
+				var size := 1.0 if i == 0 else _rng.randf_range(0.35, 0.8)
+				var angle := i * 2.4 + _rng.randf()
+				var lean := 0.0 if i == 0 else _rng.randf_range(0.2, 0.6)
+				var axis := (Vector3.UP + Vector3(cos(angle), 0.0, sin(angle)) * lean).normalized()
+				var foot := Vector3(cos(angle), 0.0, sin(angle)) * s * 0.3 * float(i > 0)
+				_prism(foot, axis, h * size, s * 0.45 * size, 6 if full else 4, _rng.randf_range(0.85, 1.2))
+		PlantGenome.Form.MOUND:
+			# Stromatolites: layered domes, wider at the top.
+			var layers := 3 if detailed else 1
+			for i in layers:
+				var part := float(i) / layers
+				_dome(Vector3(0.0, h * part * 0.8, 0.0), s * (0.75 + 0.25 * part), h * (0.45 if detailed else 1.0),
+					10 if full else 6, 0.75 + 0.2 * part)
+		PlantGenome.Form.MAT:
+			# Flat patches over the ground, overlapping.
+			for i in (3 if detailed else 1):
+				var center := Vector3(cos(i * 2.1), 0.0, sin(i * 2.1)) * s * 0.45 * float(i > 0)
+				_patch(center + Vector3(0.0, h * (0.5 + 0.3 * i), 0.0), s * _rng.randf_range(0.55, 1.0), 7 if full else 5)
+
+
+## A crystal: a prism with a pointed tip.
+func _prism(foot: Vector3, axis: Vector3, length: float, radius: float, sides: int, shade: float) -> void:
+	var side := axis.cross(Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.BACK).normalized()
+	var other := axis.cross(side)
+	var shoulder := foot + axis * length * 0.8
+	var tip := foot + axis * length
+	for i in sides:
+		var a := side * cos(TAU * i / sides) + other * sin(TAU * i / sides)
+		var b := side * cos(TAU * (i + 1) / sides) + other * sin(TAU * (i + 1) / sides)
+		var n := (a + b).normalized()
+		# Facets catch the light differently.
+		var face := _leaf_color(shade * (0.75 + 0.5 * float(i % 2)))
+		var bright := _leaf_color(shade * 1.45)
+		_triangle(foot + a * radius, foot + b * radius, shoulder + a * radius, n, n, n, face, face, face)
+		_triangle(foot + b * radius, shoulder + b * radius, shoulder + a * radius, n, n, n, face, face, face)
+		var up := (n + axis).normalized()
+		_triangle(shoulder + a * radius, shoulder + b * radius, tip, up, up, up, face, face, bright)
+
+
+## A flat irregular patch, facing up.
+func _patch(center: Vector3, radius: float, corners: int) -> void:
+	var points := []
+	for i in corners:
+		var angle := TAU * i / corners
+		points.append(center + Vector3(cos(angle), 0.0, sin(angle)) * radius * _rng.randf_range(0.6, 1.1))
+	var middle := _leaf_color(1.05)
+	var edge := _leaf_color(0.8)
+	for i in corners:
+		_triangle(center, points[i], points[(i + 1) % corners], Vector3.UP, Vector3.UP, Vector3.UP, middle, edge, edge)
 
 
 func _leaf_color(shade: float) -> Color:

@@ -41,6 +41,9 @@ var liquid: int                           # PlanetPhysics.Liquid
 var water_coverage: float
 var tectonics: int                        # PlanetPhysics.Tectonics
 
+# Life (see Biology)
+var chemistry := 0                        # Biology.Chemistry
+
 # Moons and rings (see Satellites)
 var moons: Array = []                     # of Satellites.Moon
 var ring_inner := 0.0                     # meters from the center, 0 for none
@@ -82,9 +85,31 @@ var crater_smallest: float                # diameter, the atmosphere erases less
 var crater_depth_scale: float
 
 
-## Plants grow where the air holds oxygen over liquid water.
+## Something grows on the ground, whatever its chemistry (see Biology).
 func is_living() -> bool:
-	return atmosphere == PlanetPhysics.Atmosphere.NITROGEN_OXYGEN and liquid == PlanetPhysics.Liquid.WATER
+	return Biology.on_ground(chemistry)
+
+
+## Carbon life in water, with or without oxygen: Earth-like soils.
+func water_life() -> bool:
+	return chemistry == Biology.Chemistry.OXYGEN or chemistry == Biology.Chemistry.ANAEROBIC
+
+
+# For the C# generator, which reads these by name.
+func life_window() -> Vector2:
+	return Biology.window(chemistry, self)
+
+
+func tree_density() -> float:
+	return Biology.tree_density(chemistry)
+
+
+func cover_density() -> float:
+	return Biology.cover_density(chemistry)
+
+
+func moisture_bias() -> float:
+	return Biology.moisture_bias(chemistry)
 
 
 ## Temperature drop with height, K per km.
@@ -102,6 +127,7 @@ static func from_seed(value: int, preset := "") -> PlanetParams:
 	p.preset_name = preset
 	PlanetPhysics.derive(p, rng, PlanetPhysics.PRESETS.get(preset, {}))
 	Satellites.generate(p)
+	p.chemistry = Biology.decide(p)
 	p._relief(rng)
 	var calibrated: Dictionary = PlanetPhysics.PRESETS.get(preset, {}).get("relief", {})
 	for property in calibrated:
@@ -184,7 +210,8 @@ func _relief(rng: RandomNumberGenerator) -> void:
 	var rivers := rng.randf()
 	var hills := rng.randf()
 	valley_depth = 0.0
-	if liquid == PlanetPhysics.Liquid.WATER or liquid == PlanetPhysics.Liquid.METHANE:
+	if liquid == PlanetPhysics.Liquid.WATER or liquid == PlanetPhysics.Liquid.METHANE \
+			or liquid == PlanetPhysics.Liquid.AMMONIA:
 		valley_depth = lerpf(700.0, 2500.0, rivers) * pow(light, 0.3)
 	elif pressure > 0.0:
 		valley_depth = lerpf(100.0, 800.0, rivers) * erosion

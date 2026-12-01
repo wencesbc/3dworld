@@ -7,11 +7,11 @@ class_name PlanetPhysics
 ## pressure in bar, temperature in kelvin, age in Gyr, rotation in hours.
 
 enum Atmosphere { NONE, THIN_CO2, NITROGEN_OXYGEN, NITROGEN_CO2, DENSE_CO2, NITROGEN_METHANE }
-enum Liquid { NONE, WATER, ICE, METHANE }
+enum Liquid { NONE, WATER, ICE, METHANE, AMMONIA }
 enum Tectonics { PLATES, VOLCANIC, INACTIVE }
 
 const ATMOSPHERE_NAMES := ["Sin atmósfera", "CO₂ tenue", "N₂-O₂", "N₂-CO₂", "CO₂ densa", "N₂-CH₄"]
-const LIQUID_NAMES := ["Sin líquidos", "Agua líquida", "Hielo", "Metano líquido"]
+const LIQUID_NAMES := ["Sin líquidos", "Agua líquida", "Hielo", "Metano líquido", "Amoníaco líquido"]
 const TECTONIC_NAMES := ["Placas tectónicas", "Volcánico de placa única", "Geológicamente inactivo"]
 
 const GREENHOUSE := [0.0, 1.6, 1.0, 1.2, 1.6, 0.35]
@@ -227,6 +227,8 @@ static func _surface(p: PlanetParams, rng: RandomNumberGenerator, preset: Dictio
 		p.liquid = Liquid.WATER
 	if p.atmosphere == Atmosphere.NITROGEN_OXYGEN and p.liquid != Liquid.WATER and not preset.has("atmosphere"):
 		p.atmosphere = Atmosphere.NITROGEN_CO2
+	if not preset.has("water"):
+		_ammonia(p)
 
 	var plate_roll := rng.randf()
 	var tectonics := Tectonics.INACTIVE
@@ -237,6 +239,24 @@ static func _surface(p: PlanetParams, rng: RandomNumberGenerator, preset: Dictio
 	elif p.activity > 0.25:
 		tectonics = Tectonics.VOLCANIC
 	p.tectonics = preset.get("tectonics", tectonics)
+
+
+## Seas of ammonia where water would be ice or vapor but ammonia stays liquid:
+## from its melting point (195 K) to its boiling point at this pressure, below
+## the critical point (405 K). Its own generator keeps the other draws.
+static func _ammonia(p: PlanetParams) -> void:
+	if p.liquid != Liquid.NONE and p.liquid != Liquid.ICE:
+		return
+	if p.atmosphere == Atmosphere.NONE or p.atmosphere == Atmosphere.NITROGEN_METHANE or p.pressure < 0.06:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = p.seed_value ^ 0xa33
+	var roll := rng.randf()
+	var amount := rng.randf_range(0.12, 0.65)
+	var boiling := minf(1.0 / (1.0 / 239.8 - 8.314 / 23350.0 * log(p.pressure)), 405.0)
+	if p.temperature > 197.0 and p.temperature < boiling - 4.0 and roll < 0.5:
+		p.liquid = Liquid.AMMONIA
+		p.water_coverage = amount
 
 
 static func _log_range(rng: RandomNumberGenerator, from: float, to: float) -> float:

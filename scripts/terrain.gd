@@ -46,7 +46,7 @@ func _init(p_params: PlanetParams) -> void:
 		initial_sea_level = height_quantile(params.water_coverage)
 	sea_level = initial_sea_level
 	# Rivers need liquid that rains and flows to a sea.
-	if params.liquid == PlanetPhysics.Liquid.WATER or params.liquid == PlanetPhysics.Liquid.METHANE:
+	if params.liquid in [PlanetPhysics.Liquid.WATER, PlanetPhysics.Liquid.METHANE, PlanetPhysics.Liquid.AMMONIA]:
 		generator.BuildHydrology(sea_level)
 
 
@@ -116,27 +116,15 @@ func biome_at(lat: float, lon: float) -> String:
 	var height_here := height_at(lat, lon, 100.0)
 	var above := height_here - sea_level if water_enabled else height_here
 	if water_enabled and above < 0.0:
-		return "Mar"
+		return {PlanetPhysics.Liquid.METHANE: "Mar de metano", PlanetPhysics.Liquid.AMMONIA: "Mar de amoníaco"}.get(
+			params.liquid, "Mar")
 	var d := surface_direction(lat, lon)
 	var climate: Vector2 = generator.ClimateAt(d[0], d[1], d[2])
 	var moisture := climate.x
 	var heating := maxf(d[0], 0.0) - 0.25 if params.tidally_locked else 0.33 - pow(sin(lat), 2.0)
 	var warmth := params.temperature + params.temperature_contrast * heating + climate.y * 12.0 \
 		- params.lapse_rate() * maxf(above, 0.0) / 1000.0
-	var name := "Nieve"
-	if warmth >= 261.0:
-		if warmth < 270.0:
-			name = "Tundra"
-		elif moisture < 0.25:
-			name = "Desierto"
-		elif moisture < 0.52:
-			name = "Sabana" if warmth > 292.0 else "Pradera"
-		elif warmth < 281.0:
-			name = "Taiga"
-		elif warmth < 293.0:
-			name = "Bosque templado"
-		else:
-			name = "Selva tropical"
+	var name := Biology.biome(params.chemistry, params, warmth, moisture)
 	return "%s (%.0f °C, humedad %.0f %%)" % [name, warmth - 273.15, moisture * 100.0]
 
 

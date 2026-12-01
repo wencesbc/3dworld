@@ -20,6 +20,7 @@ var walking := false
 var hud: Label
 var seed_edit: LineEdit
 var preset_list: OptionButton
+var life_list: OptionButton               # which chemistry J looks for
 var info_panel: TabContainer             # Sistema, Planeta, Vida, Controles
 var sky_material: ShaderMaterial
 var system_label: Label
@@ -355,12 +356,17 @@ func _update_panel() -> void:
 
 func _describe_life() -> String:
 	var p := planet.terrain.params
-	if not p.is_living():
-		return "VEGETACIÓN\nNo hay: requiere atmósfera de N₂-O₂ y agua líquida."
-	var lines := ["AQUÍ", "%s" % _biome, "Plantas cerca: %d   Animales cerca: %d" % [vegetation.plant_count, fauna.animal_count],
-		"", "PLANTAS"]
-	for slot in vegetation.genomes.size():
-		lines.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
+	var lines := [Biology.describe(p.chemistry, p)]
+	if p.chemistry == Biology.Chemistry.NONE:
+		return "\n".join(lines)
+	if p.is_living():
+		lines.append_array(["", "AQUÍ", "%s" % _biome,
+			"Plantas cerca: %d   Animales cerca: %d" % [vegetation.plant_count, fauna.animal_count],
+			"", "PLANTAS"])
+		for slot in vegetation.genomes.size():
+			lines.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
+	else:
+		lines.append_array(["", "Flotadores cerca: %d (baja hacia las nubes para verlos)" % fauna.animal_count])
 	lines.append("")
 	lines.append(fauna.describe())
 	if not vegetation.visible:
@@ -778,11 +784,14 @@ func _random_seed() -> void:
 	generate(str(randi()))
 
 
-## Random seeds until one gives a planet with plants: about 1 in 50 does.
+## Random seeds until one has life of the chosen chemistry: about 1 in 7 has
+## some, the rarest about 1 in 100.
 func _random_living() -> void:
 	for attempt in 5000:
 		var value := randi()
-		if PlanetParams.from_seed(value).is_living():
+		var chemistry := PlanetParams.from_seed(value).chemistry
+		var wanted := life_list.selected
+		if (wanted == 0 and chemistry != Biology.Chemistry.NONE) or (wanted > 0 and chemistry == wanted):
 			generate(str(value))
 			return
 
@@ -823,7 +832,17 @@ func _build_interface() -> void:
 	row.add_child(seed_edit)
 	row.add_child(_button("Generar", func(): _submit_seed(seed_edit.text)))
 	row.add_child(_button("Aleatoria (R)", _random_seed))
-	row.add_child(_button("Con vida (J)", _random_living))
+	row.add_child(_button("Copiar vista (P)", copy_view_code))
+	# Second row: what to look for, and real bodies.
+	var choices := HBoxContainer.new()
+	column.add_child(choices)
+	choices.add_child(_button("Con vida (J)", _random_living))
+	life_list = OptionButton.new()
+	life_list.focus_mode = Control.FOCUS_NONE
+	life_list.add_item("Cualquier vida")
+	for chemistry in range(1, Biology.NAMES.size()):
+		life_list.add_item(Biology.NAMES[chemistry])
+	choices.add_child(life_list)
 	preset_list = OptionButton.new()
 	preset_list.focus_mode = Control.FOCUS_NONE
 	preset_list.add_item("Según semilla")
@@ -831,8 +850,7 @@ func _build_interface() -> void:
 		preset_list.add_item(preset)
 	preset_list.item_selected.connect(func(index):
 		generate(seed_edit.text, "" if index == 0 else preset_list.get_item_text(index)))
-	row.add_child(preset_list)
-	row.add_child(_button("Copiar vista (P)", copy_view_code))
+	choices.add_child(preset_list)
 
 	info_panel = TabContainer.new()
 	info_panel.focus_mode = Control.FOCUS_NONE

@@ -7,8 +7,11 @@ uniform vec3 ground_3 = vec3(0.5, 0.46, 0.43);
 uniform float height_low = -5000.0;
 uniform float height_high = 5000.0;
 uniform bool living = false;
+// Temperatures (K) where it lives, which depend on its chemistry (Biology).
+uniform float life_min = 263.0;
+uniform float life_max = 330.0;
 uniform vec3 foliage = vec3(0.2, 0.38, 0.12);
-uniform int liquid = 0;                   // none, water, ice, methane
+uniform int liquid = 0;                   // none, water, ice, methane, ammonia
 uniform float sea_level = -1.0e9;         // below -1e8 there is no sea
 uniform float temperature = 288.0;        // mean at sea level, K
 uniform float temperature_contrast = 50.0;
@@ -50,19 +53,19 @@ vec3 ground_surface(float h, float lat, float lon, float moisture, float weather
 	float warmth = surface_temperature(lat, lon, has_sea() ? above : h, weather);
 	if (living) {
 		// Biomes: sand where dry, then grassland and forest; tundra where cold.
-		float hot = smoothstep(278.0, 292.0, warmth);
+		float hot = smoothstep(life_min + 15.0, life_min + 29.0, warmth);
 		vec3 desert = mix(ground_1, vec3(0.76, 0.63, 0.41), hot);
 		color = mix(desert, color, smoothstep(0.2, 0.5, moisture));
 		vec3 grass = mix(foliage * 1.35, vec3(0.55, 0.50, 0.24), (1.0 - smoothstep(0.3, 0.55, moisture)) * 0.8);
 		vec3 forest = foliage * mix(0.72, 0.62, hot);
 		float cover = smoothstep(0.16, 0.42, moisture)
-			* smoothstep(266.0, 278.0, warmth) * (1.0 - smoothstep(315.0, 330.0, warmth));
-		float woods = smoothstep(0.45, 0.68, moisture) * smoothstep(268.0, 276.0, warmth);
+			* smoothstep(life_min + 3.0, life_min + 15.0, warmth) * (1.0 - smoothstep(life_max - 15.0, life_max, warmth));
+		float woods = smoothstep(0.45, 0.68, moisture) * smoothstep(life_min + 5.0, life_min + 13.0, warmth);
 		color = mix(color, mix(grass, forest, woods), cover);
 		cover_out.x = (1.0 - smoothstep(0.2, 0.45, moisture)) * hot;
 		cover_out.y = cover;
 		// Tundra between the forest and the snow.
-		float tundra = (1.0 - smoothstep(266.0, 276.0, warmth));
+		float tundra = (1.0 - smoothstep(life_min + 3.0, life_min + 13.0, warmth));
 		color = mix(color, vec3(0.45, 0.42, 0.31), tundra * 0.8);
 	}
 	if (has_sea() && liquid == 1) {
@@ -102,6 +105,11 @@ vec3 sea_color(float d, float lat, float lon, float weather) {
 	}
 	if (liquid == 3) {
 		return mix(vec3(0.22, 0.15, 0.08), vec3(0.04, 0.025, 0.015), smoothstep(0.0, 300.0, d));
+	}
+	if (liquid == 4) {
+		// Clear like water, with a grey cast from what it dissolves.
+		vec3 ammonia = mix(vec3(0.50, 0.55, 0.50), vec3(0.18, 0.30, 0.34), smoothstep(0.0, 20.0, d));
+		return mix(ammonia, vec3(0.05, 0.10, 0.14), smoothstep(20.0, 3000.0, d));
 	}
 	vec3 color = mix(vec3(0.45, 0.55, 0.42), vec3(0.12, 0.50, 0.55), smoothstep(0.0, 8.0, d));
 	color = mix(color, vec3(0.07, 0.30, 0.52), smoothstep(8.0, 150.0, d));

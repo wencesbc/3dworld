@@ -7,7 +7,7 @@ class_name AnimalMeshes
 ## tip), w: height of the hip (legs), how far the head drops (neck), length of
 ## the tail, or bob amplitude (body).
 
-enum Part { BODY, LEG, WING, TAIL, NECK }
+enum Part { BODY, LEG, WING, TAIL, NECK, GLOW }
 
 var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -27,6 +27,9 @@ static func create(g: AnimalGenome) -> ArrayMesh:
 
 func _build() -> void:
 	var g := _g
+	if g.floater:
+		_build_floater()
+		return
 	var flying := g.wingspan > 0.0
 	var legs_up := 0.0 if flying else g.leg_length
 	var body_y := legs_up + g.height * 0.5
@@ -58,10 +61,19 @@ func _build() -> void:
 			g.coat, Part.NECK, 0.0, dip, 0.2)
 	var head_rig := Vector4(Part.NECK, 0.0, 1.0, dip)
 	_ellipsoid(head_at, Vector3(g.head * 0.75, g.head * 0.7, g.head * 1.25), head_rig, false)
-	# Eyes on the sides, forward: big under a dim star.
+	# Eyes on the sides, forward: big under a dim star. Blind animals carry a
+	# dome that sends and hears sound, ringed by pits.
+	if not g.sighted:
+		_ellipsoid(head_at + Vector3(0.0, g.head * 0.45, -g.head * 0.3), Vector3(0.6, 0.45, 0.7) * g.head,
+			head_rig, false, g.belly.lightened(0.25), 6, 4)
+		for k in 5:
+			var around := TAU * k / 5.0
+			var pit := head_at + Vector3(cos(around) * g.head * 0.7, g.head * 0.1, -g.head * 0.6 + sin(around) * g.head * 0.4)
+			_ellipsoid(pit, Vector3.ONE * g.head * 0.12, head_rig, false, g.coat.darkened(0.6), 4, 3)
 	for side in [-1.0, 1.0]:
 		var eye := head_at + Vector3(side * g.head * 0.55, g.head * 0.25, -g.head * 0.55)
-		_ellipsoid(eye, Vector3.ONE * g.eyes, head_rig, false, Color(0.04, 0.04, 0.05), 4, 3)
+		if g.sighted:
+			_ellipsoid(eye, Vector3.ONE * g.eyes, head_rig, false, Color(0.04, 0.04, 0.05), 4, 3)
 		if g.horns > 0.0:
 			var root := head_at + Vector3(side * g.head * 0.4, g.head * 0.55, g.head * 0.1)
 			var tip := root + Vector3(side * g.horns * 0.35, g.horns * 0.75, g.horns * 0.45)
@@ -76,6 +88,43 @@ func _build() -> void:
 	if flying:
 		for side in [-1.0, 1.0]:
 			_wing(side, body_y, half)
+
+	# Mineral plates over the back.
+	if g.shell:
+		var plates := 4
+		for k in plates:
+			var z := lerpf(-half * 0.6, half * 0.6, float(k) / (plates - 1))
+			_ellipsoid(Vector3(0.0, body_y + g.height * 0.32, z),
+				Vector3(g.width * 0.55, g.height * 0.22, half * 0.38), body_rig, false, g.coat.darkened(0.35), 6, 3)
+	# Rows of lights along the flanks.
+	if g.glow != Color.BLACK:
+		for k in 6:
+			var z := lerpf(-half * 0.6, half * 0.6, float(k / 2) / 2.0)
+			var side := -1.0 if k % 2 == 0 else 1.0
+			_ellipsoid(Vector3(side * g.width * 0.48, body_y, z), Vector3.ONE * g.height * 0.08,
+				Vector4(Part.GLOW, 0.0, 0.0, 0.0), false, g.glow, 4, 3)
+
+
+## A living gas bag: a big ribbed balloon, a small body under it, and long
+## tendrils with glowing tips that sway.
+func _build_floater() -> void:
+	var g := _g
+	var bag_y := g.tail + g.height * 0.5
+	_ellipsoid(Vector3(0.0, bag_y, 0.0), Vector3(g.width, g.height, g.length) * 0.5,
+		Vector4(Part.BODY, 0.0, 0.0, g.height * 0.03), true, Color(-1, 0, 0), 12, 7)
+	var body_y := g.tail + g.height * 0.05
+	_ellipsoid(Vector3(0.0, body_y, 0.0), Vector3(g.width, g.height * 0.6, g.width) * 0.18,
+		Vector4(Part.BODY, 0.0, 0.0, 0.0), false, g.coat.darkened(0.4))
+	var count := 7
+	for k in count:
+		var around := TAU * k / count + _rng.randf() * 0.5
+		var root := Vector3(cos(around) * g.width * 0.12, body_y, sin(around) * g.width * 0.12)
+		var length := g.tail * _rng.randf_range(0.6, 1.0)
+		var tip := root + Vector3(cos(around) * length * 0.15, -length, sin(around) * length * 0.15)
+		_limb(root, tip, g.width * 0.02, g.width * 0.005, g.coat.darkened(0.2), Part.TAIL, around, length)
+		var light := g.glow if g.glow != Color.BLACK else g.belly
+		# Rigged like the tip of its tendril, so it sways with it.
+		_ellipsoid(tip, Vector3.ONE * g.width * 0.025, Vector4(Part.GLOW, around, 1.0, length), false, light, 4, 3)
 
 
 func _wing(side: float, y: float, half: float) -> void:

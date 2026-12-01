@@ -16,7 +16,7 @@ static func palette(p: PlanetParams) -> Array:
 		return ORGANIC
 	if p.ice_world:
 		return FROZEN
-	if p.is_living():
+	if p.water_life():
 		return LIVING
 	if p.temperature > 500.0:
 		return SCORCHED
@@ -52,6 +52,8 @@ static func foliage(p: PlanetParams) -> Color:
 	var roll := rng.randf_range(-1.0, 1.0)
 	if p.preset_name == "Tierra":
 		return Color(0.20, 0.38, 0.12)
+	if p.chemistry != Biology.Chemistry.OXYGEN and p.chemistry != Biology.Chemistry.NONE:
+		return Biology.pigment(p.chemistry, p, roll)
 	if p.star_temperature < 3900.0:
 		# Dim red light: dark, from purple to deep red.
 		return Color.from_hsv(fposmod(0.93 + 0.09 * roll, 1.0), 0.65, 0.30)
@@ -66,7 +68,7 @@ static func foliage(p: PlanetParams) -> Color:
 ## Color of loose rocks, from the ground palette.
 static func rock(p: PlanetParams) -> Color:
 	var colors := palette(p)
-	if p.is_living():
+	if p.water_life():
 		return Color(0.45, 0.42, 0.38)
 	return colors[1].lerp(colors[2], 0.35) * 0.92
 
@@ -161,6 +163,8 @@ static func cloud_base(terrain: Terrain) -> float:
 static func liquid_fog(p: PlanetParams) -> Color:
 	if p.liquid == PlanetPhysics.Liquid.METHANE:
 		return Color(0.10, 0.06, 0.02)
+	if p.liquid == PlanetPhysics.Liquid.AMMONIA:
+		return Color(0.05, 0.13, 0.15)
 	return Color(0.02, 0.20, 0.28)
 
 
@@ -175,6 +179,9 @@ static func apply(material: ShaderMaterial, terrain: Terrain) -> void:
 	material.set_shader_parameter("height_low", terrain.height_quantile(0.03))
 	material.set_shader_parameter("height_high", terrain.height_quantile(0.998))
 	material.set_shader_parameter("living", p.is_living())
+	var window := p.life_window()
+	material.set_shader_parameter("life_min", window.x)
+	material.set_shader_parameter("life_max", window.y)
 	material.set_shader_parameter("foliage", as_vector(foliage(p)))
 	material.set_shader_parameter("liquid", p.liquid)
 	material.set_shader_parameter("river_map", terrain.river_texture())
@@ -186,6 +193,8 @@ static func apply(material: ShaderMaterial, terrain: Terrain) -> void:
 	var frost := 0.0
 	if p.liquid == PlanetPhysics.Liquid.WATER or p.liquid == PlanetPhysics.Liquid.ICE:
 		frost = 261.0
+	elif p.liquid == PlanetPhysics.Liquid.AMMONIA:
+		frost = 196.0
 	elif p.atmosphere == PlanetPhysics.Atmosphere.THIN_CO2:
 		frost = 170.0
 	material.set_shader_parameter("frost_point", frost)

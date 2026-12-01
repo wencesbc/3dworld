@@ -17,12 +17,20 @@ public partial class TerrainGenerator
 
 	private bool _living, _tidallyLocked;
 	private double _temperature, _temperatureContrast, _lapseRate, _waterCoverage;
+	// Temperatures where life grows, and how dense: they depend on its chemistry.
+	private double _lifeMin = 263.0, _lifeMax = 330.0, _treeDensity = 1.0, _coverDensity = 1.0, _moistureBias;
 
 	private void SetupClimate(GodotObject parameters)
 	{
 		double Read(string name) => parameters.Get(name).AsDouble();
 
 		_living = parameters.Call("is_living").AsBool();
+		var window = parameters.Call("life_window").AsVector2();
+		_lifeMin = window.X;
+		_lifeMax = window.Y;
+		_treeDensity = parameters.Call("tree_density").AsDouble();
+		_coverDensity = parameters.Call("cover_density").AsDouble();
+		_moistureBias = parameters.Call("moisture_bias").AsDouble();
 		_tidallyLocked = parameters.Get("tidally_locked").AsBool();
 		_temperature = Read("temperature");
 		_temperatureContrast = Read("temperature_contrast");
@@ -38,7 +46,7 @@ public partial class TerrainGenerator
 
 	/// <summary>Moisture 0..1. `continent` is the height of the continent noise over the coast.</summary>
 	private double Moisture(double dx, double dy, double dz, double continent) =>
-		_living ? RawMoisture(dx, dy, dz, continent) : 0.0;
+		_living ? Math.Clamp(RawMoisture(dx, dy, dz, continent) + _moistureBias, 0.0, 1.0) : 0.0;
 
 	/// <summary>Moisture whether or not anything grows with it: it also rains on dead worlds.</summary>
 	private double RawMoisture(double dx, double dy, double dz, double continent)
@@ -149,6 +157,7 @@ public partial class TerrainGenerator
 			return;
 
 		long key = _keys[undergrowth ? 14 : 13] + face * 977L + level * 131L;
+		double lifeSpan = _lifeMax - _lifeMin;
 		for (int j = 0; j < count; j++)
 		{
 			for (int i = 0; i < count; i++)
@@ -164,7 +173,7 @@ public partial class TerrainGenerator
 
 				// Cheap rejection before the expensive height: warmest case.
 				double warmest = Temperature(dx, dy, w, 0.0);
-				if (warmest < 263.0 || warmest > 345.0)
+				if (warmest < _lifeMin || warmest > _lifeMax + 15.0)
 					continue;
 
 				// Woods and clearings.
@@ -174,11 +183,12 @@ public partial class TerrainGenerator
 				double wet = m + 0.22 * patch;
 				double forest = SmoothStep(0.45, 0.68, wet);
 				double cover = SmoothStep(0.16, 0.42, wet);
-				double chance = undergrowth ? cover * (1.0 - 0.55 * forest) : forest * 0.9 + cover * 0.025;
+				double chance = undergrowth ? cover * (1.0 - 0.55 * forest) * _coverDensity
+					: (forest * 0.9 + cover * 0.025) * _treeDensity;
 				double roll = Unit01(h, 2);
 				bool shrub = Unit01(h, 3) < (undergrowth ? 0.008 : 0.0);
 				if (undergrowth)
-					chance = Math.Max(chance, 0.015 * SmoothStep(0.05, 0.2, wet));
+					chance = Math.Max(chance, 0.015 * SmoothStep(0.05, 0.2, wet) * _coverDensity);
 				if (roll >= chance)
 					continue;
 
@@ -189,15 +199,15 @@ public partial class TerrainGenerator
 				if (sea && height < seaLevel + (undergrowth ? 1.5 : 4.0))
 					continue;
 				double temperature = Temperature(dx, dy, w, sea ? height - seaLevel : height);
-				if (temperature < (undergrowth ? 265.0 : 270.0) || temperature > 330.0)
+				if (temperature < _lifeMin + (undergrowth ? 2.0 : 7.0) || temperature > _lifeMax)
 					continue;
 
 				int kind;
 				if (undergrowth)
-					kind = shrub || wet < 0.22 || temperature < 270.0 ? Bush : Grass;
-				else if (temperature < 281.0 + 8.0 * (Unit01(h, 4) - 0.5))
+					kind = shrub || wet < 0.22 || temperature < _lifeMin + 7.0 ? Bush : Grass;
+				else if (temperature < _lifeMin + lifeSpan * (0.27 + 0.12 * (Unit01(h, 4) - 0.5)))
 					kind = Conifer;
-				else if (temperature < 293.0 + 6.0 * (Unit01(h, 4) - 0.5))
+				else if (temperature < _lifeMin + lifeSpan * (0.45 + 0.09 * (Unit01(h, 4) - 0.5)))
 					kind = Broadleaf;
 				else
 					kind = wet > 0.62 ? Tropical : Savanna;

@@ -46,6 +46,8 @@ func show_weather(weather: Weather, params: PlanetParams, strength: float, up: V
 	var tint := Color(0.72, 0.78, 0.9, 0.35)
 	if params.liquid == PlanetPhysics.Liquid.METHANE:
 		tint = Color(0.8, 0.6, 0.35, 0.35)
+	elif params.liquid == PlanetPhysics.Liquid.AMMONIA:
+		tint = Color(0.78, 0.82, 0.8, 0.3)
 	if kind == 1:
 		velocity = Vector3(wind * 0.8, -1.3 * fall, wind * 0.4)
 		width = 0.045

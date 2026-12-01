@@ -3,10 +3,11 @@ class_name PlantGenome
 ## dry trees, bushes, ground cover) gets a body plan and measures that follow
 ## from gravity, air, starlight and rotation, plus chance from the seed.
 
-enum Form { TIERS, CROWN, UMBRELLA, PALM, CAPS, SPIRES, ORBS, COLUMNS, CUSHION, TUFT, FRONDS }
+enum Form { TIERS, CROWN, UMBRELLA, PALM, CAPS, SPIRES, ORBS, COLUMNS, CUSHION, TUFT, FRONDS, CRYSTAL, MOUND, MAT }
 
 const FORM_NAMES := ["coníferas", "de copa ramificada", "parasol", "palmas", "sombrillas fúngicas",
-	"agujas", "de bulbos", "columnas carnosas", "cojines", "de briznas", "frondas"]
+	"agujas", "de bulbos", "columnas carnosas", "cojines", "de briznas", "frondas",
+	"cristales", "estromatolitos", "tapetes"]
 const SLOT_NAMES := ["Frío", "Templado", "Tropical", "Árido", "Arbustos", "Suelo"]
 ## Height in meters of each slot on Earth.
 const EARTH_HEIGHT := [12.5, 9.5, 17.0, 6.8, 1.1, 0.42]
@@ -41,6 +42,7 @@ static func for_planet(p: PlanetParams) -> Array[PlantGenome]:
 		var g := PlantGenome.new()
 		g.shape_seed = rng.randi()
 		var chosen := _choose_form(slot, p, dim, rng)
+		chosen = _chemistry_form(slot, p.chemistry, chosen, rng.randf())
 		var variation := rng.randf_range(0.7, 1.35)
 		var width := rng.randf_range(0.75, 1.3)
 		var count := rng.randi_range(3, 7)
@@ -59,6 +61,13 @@ static func for_planet(p: PlanetParams) -> Array[PlantGenome]:
 		var squat := clampf(pow(p.gravity, 0.45), 0.6, 1.7)
 		g.spread = g.height * [0.25, 0.37, 0.28, 0.65, 0.85, 0.5][slot] * squat * width
 		g.trunk = g.height * [0.022, 0.038, 0.032, 0.048, 0.04, 0.0][slot] * squat
+		if g.form == Form.MAT:
+			g.height = 0.06 * variation
+			g.spread = 0.9 * width
+		elif g.form == Form.MOUND:
+			g.spread = g.height * 0.9 * width
+		elif g.form == Form.CRYSTAL:
+			g.spread *= 0.55
 		if g.form == Form.CAPS:
 			g.spread *= 1.15
 		elif g.form == Form.SPIRES or g.form == Form.COLUMNS:
@@ -69,6 +78,26 @@ static func for_planet(p: PlanetParams) -> Array[PlantGenome]:
 		g.bark = bark_color
 		result.append(g)
 	return result
+
+
+## Forms that fit a chemistry other than carbon and oxygen. `roll` is drawn
+## either way, so the draws of the seed do not shift.
+static func _chemistry_form(slot: int, chemistry: int, chosen: Form, roll: float) -> Form:
+	match chemistry:
+		Biology.Chemistry.ANAEROBIC:
+			# Only microbes: mats, and the mounds they build in shallow water.
+			return Form.MOUND if slot == 4 else Form.MAT
+		Biology.Chemistry.SILICON:
+			return Form.CRYSTAL
+		Biology.Chemistry.AMMONIA:
+			# Caps and bulbs catch the little light; no conifers.
+			if chosen == Form.TIERS or chosen == Form.PALM:
+				return [Form.CAPS, Form.ORBS, Form.UMBRELLA][int(roll * 2.99)]
+		Biology.Chemistry.METHANE:
+			# Slow cold growth: thin spires and bulbs.
+			if slot < 4 and roll < 0.7:
+				return [Form.SPIRES, Form.ORBS, Form.COLUMNS][int(roll / 0.7 * 2.99)]
+	return chosen
 
 
 static func _choose_form(slot: int, p: PlanetParams, dim: float, rng: RandomNumberGenerator) -> Form:

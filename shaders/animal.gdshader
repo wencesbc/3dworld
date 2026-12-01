@@ -21,12 +21,15 @@ varying vec3 world_position;
 varying vec3 air_through;
 varying vec3 air_light;
 varying vec3 sun_through;
+// Parts that glow in the dark.
+varying float glowing;
 
 const float BODY = 0.0;
 const float LEG = 1.0;
 const float WING = 2.0;
 const float TAIL = 3.0;
 const float NECK = 4.0;
+const float GLOW = 5.0;
 
 void vertex() {
 	vec4 rig = CUSTOM0;
@@ -47,7 +50,7 @@ void vertex() {
 		float reach = abs(v.x);
 		v.y = rig.w + reach * sin(flap) * rig.z + (v.y - rig.w);
 		v.x = sign(v.x) * reach * mix(1.0, cos(flap), rig.z);
-	} else if (abs(part - TAIL) < 0.5) {
+	} else if (abs(part - TAIL) < 0.5 || (abs(part - GLOW) < 0.5 && rig.w > 0.0)) {
 		// rig.w is the length of the tail.
 		v.x += sin(stride * 0.5 + TIME * 1.7) * rig.z * rig.w * (0.15 + 0.2 * gait);
 	} else if (abs(part - NECK) < 0.5) {
@@ -61,6 +64,7 @@ void vertex() {
 		v.y += abs(sin(INSTANCE_CUSTOM.x)) * gait * rig.w;
 	}
 	VERTEX = v;
+	glowing = abs(part - GLOW) < 0.5 ? 1.0 : 0.0;
 
 	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	world_up = normalize(MODEL_MATRIX[1].xyz);
@@ -88,9 +92,10 @@ void fragment() {
 	float diffuse = clamp((dot(normal, light_direction) + 0.35) / 1.35, 0.0, 1.0);
 	vec3 starlight = mix(vec3(1.0), pow(sun_color, vec3(2.2)), 0.8);
 	float ambient = 0.3;
+	float daylight = 1.0;
 	if (real_sun) {
 		float elevation_sine = dot(up, light_direction);
-		float daylight = smoothstep(-0.15, 0.25, elevation_sine);
+		daylight = smoothstep(-0.15, 0.25, elevation_sine);
 		diffuse *= smoothstep(-0.06, 0.08, elevation_sine);
 		ambient = mix(0.035, 0.42, daylight);
 	}
@@ -100,6 +105,11 @@ void fragment() {
 	vec3 fill = mix(starlight, sky_color * 1.3, 0.45 * atmo_strength);
 	color *= (ambient * fill * (1.0 - 0.35 * weather_dim) + 1.1 * diffuse * direct
 		+ vec3(0.6, 0.65, 0.85) * lightning) * occlusion;
+
+	// Light of its own, plain in the dark.
+	if (glowing > 0.5) {
+		color += pow(COLOR.rgb, vec3(2.2)) * (0.4 + 2.2 * (1.0 - daylight));
+	}
 
 	if (!underwater) {
 		color = color * air_through + air_light * (1.0 - 0.6 * weather_dim);

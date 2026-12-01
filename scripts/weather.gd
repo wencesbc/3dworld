@@ -69,9 +69,10 @@ func update(lat: float, lon: float, hours: float, season: float, delta: float, i
 		wetness = FORCED_VALUES[forced]
 	temperature = _terrain.temperature_at(lat, lon) + p.temperature_contrast * season * sin(lat)
 
-	var wet_world := p.liquid == PlanetPhysics.Liquid.WATER or p.liquid == PlanetPhysics.Liquid.METHANE
+	var wet_world := p.liquid in [PlanetPhysics.Liquid.WATER, PlanetPhysics.Liquid.METHANE, PlanetPhysics.Liquid.AMMONIA]
 	var falling := smoothstep(0.68, 0.84, wetness) if wet_world else 0.0
-	var freezing := p.liquid == PlanetPhysics.Liquid.WATER and temperature < 274.5
+	var freezing := (p.liquid == PlanetPhysics.Liquid.WATER and temperature < 274.5) \
+		or (p.liquid == PlanetPhysics.Liquid.AMMONIA and temperature < 198.0)
 	var thunder := smoothstep(0.85, 0.95, wetness) if wet_world else 0.0
 	if forced == 0 and temperature < 283.0 and p.liquid == PlanetPhysics.Liquid.WATER:
 		thunder = 0.0
@@ -140,7 +141,8 @@ func describe() -> String:
 	elif snow > 0.15:
 		sky = "Nieve"
 	elif rain > 0.15:
-		sky = "Lluvia de metano" if _terrain.params.liquid == PlanetPhysics.Liquid.METHANE else "Lluvia"
+		sky = {PlanetPhysics.Liquid.METHANE: "Lluvia de metano", PlanetPhysics.Liquid.AMMONIA: "Lluvia de amoníaco"}.get(
+			_terrain.params.liquid, "Lluvia")
 	elif cloudiness > 0.62:
 		sky = "Cubierto"
 	elif cloudiness > 0.38:
