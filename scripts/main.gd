@@ -6,6 +6,7 @@ const CREDIT := "3dworld by Wenceslao Bernardez (ValaV) - github.com/wencesbc/3d
 
 var planet: Planet
 var vegetation: Vegetation
+var fauna: Fauna
 var camera: OrbitCamera
 var street: StreetView
 var long_press: LongPress
@@ -71,6 +72,10 @@ func _ready() -> void:
 
 	vegetation = Vegetation.new()
 	add_child(vegetation)
+
+	fauna = Fauna.new()
+	fauna.planet = planet
+	add_child(fauna)
 
 	camera = OrbitCamera.new()
 	add_child(camera)
@@ -139,6 +144,7 @@ func generate(seed_text: String, preset := "") -> void:
 	_weather_settled = false
 	minimap.set_planet(terrain)
 	vegetation.set_planet(terrain)
+	fauna.set_planet(terrain)
 	relief.set_planet(terrain)
 	seed_edit.text = seed_text
 	for i in preset_list.item_count:
@@ -188,7 +194,7 @@ func view_code() -> String:
 		["snowfall", n.call(weather.ground_snow, 3)],
 		["on", ViewCode.flags({
 			"w": terrain.water_enabled, "a": _atmosphere, "c": _clouds,
-			"k": vegetation.visible, "x": _exaggerate,
+			"k": vegetation.visible, "z": fauna.visible, "x": _exaggerate,
 			"o": _toggles["show_colors"], "g": _toggles["show_graticule"], "l": _toggles["show_lod"],
 			"f": get_viewport().debug_draw == Viewport.DEBUG_DRAW_WIREFRAME,
 			"i": info_panel.visible, "m": minimap.visible,
@@ -225,6 +231,8 @@ func apply_view_code(code: String) -> bool:
 		_atmosphere = "a" in on
 		_clouds = "c" in on
 		vegetation.visible = "k" in on
+		# Codes from before there were animals show them.
+		fauna.visible = "z" in on or not f.has("snowfall")
 		_exaggerate = "x" in on
 		_set_toggle("show_colors", "o" in on)
 		_set_toggle("show_graticule", "g" in on)
@@ -282,7 +290,9 @@ func _apply_atmosphere(p: PlanetParams) -> void:
 	planet.material.set_shader_parameter("sky_color", sky)
 	planet.material.set_shader_parameter("sun_color", Appearance.as_vector(star))
 	vegetation.set_parameter("sky_color", sky)
+	fauna.material.set_shader_parameter("sky_color", sky)
 	vegetation.set_parameter("sun_color", Appearance.as_vector(star))
+	fauna.material.set_shader_parameter("sun_color", Appearance.as_vector(star))
 	for material in _air_materials():
 		Appearance.apply_atmosphere(material, p)
 		material.set_shader_parameter("water_fog", Appearance.liquid_fog(p))
@@ -310,7 +320,7 @@ func _apply_atmosphere(p: PlanetParams) -> void:
 
 ## Materials that see through the air.
 func _air_materials() -> Array:
-	return [planet.material, sky_material] + vegetation.materials()
+	return [planet.material, sky_material, fauna.material] + vegetation.materials()
 
 
 ## Fixed facts about the planet: refreshed when it or the sea level changes.
@@ -347,11 +357,16 @@ func _describe_life() -> String:
 	var p := planet.terrain.params
 	if not p.is_living():
 		return "VEGETACIÓN\nNo hay: requiere atmósfera de N₂-O₂ y agua líquida."
-	var lines := ["AQUÍ", "%s   Plantas cerca: %d" % [_biome, vegetation.plant_count], "", "ESPECIES"]
+	var lines := ["AQUÍ", "%s" % _biome, "Plantas cerca: %d   Animales cerca: %d" % [vegetation.plant_count, fauna.animal_count],
+		"", "PLANTAS"]
 	for slot in vegetation.genomes.size():
 		lines.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
+	lines.append("")
+	lines.append(fauna.describe())
 	if not vegetation.visible:
 		lines.append_array(["", "(plantas ocultas: K)"])
+	if not fauna.visible:
+		lines.append_array(["", "(animales ocultos: 9)"])
 	return "\n".join(lines)
 
 
@@ -385,7 +400,7 @@ func _describe_controls() -> String:
 		"6/7 estación   Y mediodía aquí   8 clima   U tipo de luz",
 		"",
 		"VISTA",
-		"T atmósfera   O nubes   K plantas   C colores",
+		"T atmósfera   O nubes   K plantas   9 animales   C colores",
 		"V relieve exagerado   G retícula   L LOD   F malla",
 		"M miniglobo (clic: viajar, brújula: norte)",
 		"I mostrar/ocultar panel   Tab cambiar pestaña",
@@ -421,6 +436,7 @@ func _process(delta: float) -> void:
 	relief.update(view.lat, view.lon, reach, view.eye)
 	vegetation.set_field_of_view(street.fov if walking else StreetView.DEFAULT_FOV)
 	vegetation.update_view(view.eye, clearance)
+	fauna.update_view(view.eye, view.lat, view.lon, clearance, walking, delta)
 	_update_atmosphere(view)
 	_update_minimap()
 	_update_hud()
@@ -449,7 +465,9 @@ func _update_atmosphere(view: Camera3D) -> void:
 	planet.material.set_shader_parameter("season", clock.season_strength())
 	minimap.set_season(clock.season_strength())
 	vegetation.set_parameter("light_direction", light)
+	fauna.material.set_shader_parameter("light_direction", light)
 	vegetation.set_parameter("real_sun", real)
+	fauna.material.set_shader_parameter("real_sun", real)
 	sky_material.set_shader_parameter("daylight", daylight)
 	var exaggeration := clampf(clearance / 120000.0, 1.0, 14.0) if _exaggerate and not walking else 1.0
 	planet.material.set_shader_parameter("exaggeration", exaggeration)
@@ -480,6 +498,7 @@ func _update_atmosphere(view: Camera3D) -> void:
 		material.set_shader_parameter("cloud_cover", 0.0 if planet.underwater else clouds)
 		material.set_shader_parameter("underwater", planet.underwater)
 	vegetation.set_parameter("underwater", planet.underwater)
+	fauna.material.set_shader_parameter("underwater", planet.underwater)
 	sky_material.set_shader_parameter("water_depth", maxf(street.water_depth, 0.0))
 	_update_satellites(eye)
 	_update_weather(view, Vector3(eye[0], scaled_y, eye[2]).normalized(), scaled_height, daylight, light)
@@ -549,6 +568,7 @@ func _update_weather(view: Camera3D, under: Vector3, height: float, daylight: fl
 		material.set_shader_parameter("ground_wet", weather.ground_wet if active else 0.0)
 		material.set_shader_parameter("ground_snow", weather.ground_snow if active else 0.0)
 	vegetation.set_parameter("weather_dim", dim)
+	fauna.material.set_shader_parameter("weather_dim", dim)
 	vegetation.set_parameter("wind", weather.wind() if active else 1.0)
 	precipitation.show_weather(weather, terrain.params, below if walking or view.ground_clearance < 300.0 else 0.0,
 		Terrain.up(lat, lon), Terrain.east(lon), daylight)
@@ -706,6 +726,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_clouds = not _clouds
 		KEY_K:
 			vegetation.visible = not vegetation.visible
+		KEY_9:
+			fauna.visible = not fauna.visible
 		KEY_I:
 			info_panel.visible = not info_panel.visible
 		KEY_TAB:

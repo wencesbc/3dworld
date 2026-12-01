@@ -13,6 +13,7 @@ La semilla decide la estrella, la órbita y la masa. De ahí salen la gravedad, 
 - **Terreno:** continentes, cordilleras, fosas, valles, volcanes, cañones y cráteres, según el tipo de planeta. El relieve proyecta sombras que siguen la hora del día.
 - **Agua:** mares, ríos y lagos; agua, hielo o metano según presión y temperatura.
 - **Vida:** biomas por temperatura y humedad, y especies de plantas propias de cada planeta (la gravedad alta produce plantas bajas y robustas).
+- **Fauna:** cinco nichos (pastadores en manada, corredores, ramoneadores, cazadores y voladores) con cuerpos que salen de la física: la gravedad fija el tamaño, el grosor y el número de patas; el aire y la gravedad deciden si se puede volar y el tamaño de las alas; el frío da cuerpos más voluminosos y claros; una estrella tenue, ojos grandes y pelajes oscuros. Pastan, deambulan y huyen de quien va a pie.
 - **Cielo:** dispersión atmosférica, nubes, día y noche, estaciones, lluvia, nieve, tormentas y polvo. La lluvia moja el suelo y la nieve se acumula y se derrite.
 - **Vistas:** globo tipo Google Earth, vista a pie con buceo, y miniglobo con brújula.
 - **Presets:** Tierra, Marte, Venus, Mercurio, Luna y Titán. Su física usa valores reales aproximados y su relieve está calibrado a mano; la geografía es procedural.
@@ -112,7 +113,7 @@ En PowerShell, igual con `& $GODOT` en lugar de `"$GODOT"`. La semilla puede ser
 | Miniglobo / mostrar u ocultar el panel | `M` / `I` |
 | Cambiar de pestaña (Sistema, Planeta, Vida, Controles) | `Tab` |
 | Copiar el código de vista | `P` |
-| Atmósfera / nubes / plantas y rocas | `T` / `O` / `K` |
+| Atmósfera / nubes / plantas y rocas / animales | `T` / `O` / `K` / `9` |
 | Colores / relieve exagerado / retícula | `C` / `V` / `G` |
 | Niveles de detalle / malla | `L` / `F` |
 
@@ -149,7 +150,8 @@ Las posiciones se calculan en 64 bits y la cámara permanece en el origen, para 
 - Los bosques densos son la vista más pesada (`K` oculta las plantas).
 - Vistos desde muy lejos (unos 40 km) los ríos aún tienen el borde dentado, y no hay erosión real.
 - Las montañas no proyectan sombra; la sombra de árboles y rocas es aproximada.
-- No hay fauna ni sistemas con varias estrellas.
+- Los animales no interactúan entre sí (los cazadores no cazan) y no hay fauna acuática.
+- No hay sistemas con varias estrellas.
 
 ## Licencia
 
