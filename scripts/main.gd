@@ -292,6 +292,20 @@ func _apply_atmosphere(p: PlanetParams) -> void:
 	sky_material.set_shader_parameter("sun_color", star)
 	# Apparent size of the star, which is 0.27 degrees of radius from Earth.
 	sky_material.set_shader_parameter("sun_radius", 0.00465 * p.star_radius / p.distance)
+	var moon_colors := PackedVector4Array()
+	for moon: Satellites.Moon in p.moons:
+		var albedo := moon.color.srgb_to_linear()
+		moon_colors.append(Vector4(albedo.r, albedo.g, albedo.b, 1.0))
+	moon_colors.resize(Satellites.MAX_MOONS)
+	for material in [planet.material, sky_material]:
+		material.set_shader_parameter("moon_count", p.moons.size())
+		material.set_shader_parameter("moon_color", moon_colors)
+		material.set_shader_parameter("ring_inner", p.ring_inner)
+		material.set_shader_parameter("ring_outer", p.ring_outer)
+		material.set_shader_parameter("ring_opacity", p.ring_opacity)
+		material.set_shader_parameter("ring_color", Appearance.as_vector(p.ring_color.srgb_to_linear()))
+		material.set_shader_parameter("ring_seed", p.ring_seed)
+		material.set_shader_parameter("ring_planet_radius", planet.terrain.a)
 
 
 ## Materials that see through the air.
@@ -467,7 +481,30 @@ func _update_atmosphere(view: Camera3D) -> void:
 		material.set_shader_parameter("underwater", planet.underwater)
 	vegetation.set_parameter("underwater", planet.underwater)
 	sky_material.set_shader_parameter("water_depth", maxf(street.water_depth, 0.0))
+	_update_satellites(eye)
 	_update_weather(view, Vector3(eye[0], scaled_y, eye[2]).normalized(), scaled_height, daylight, light)
+
+
+## Where the moons are seen from the camera, and the planet center for the rings.
+func _update_satellites(eye: PackedFloat64Array) -> void:
+	var p := planet.terrain.params
+	var directions := PackedVector4Array()
+	var facings := PackedVector4Array()
+	for moon: Satellites.Moon in p.moons:
+		var at := Satellites.position(moon, p, clock.hours)
+		var to := Vector3(at.x - eye[0], at.y - eye[1], at.z - eye[2])
+		var seen := to.normalized()
+		directions.append(Vector4(seen.x, seen.y, seen.z, asin(minf(moon.radius / to.length(), 1.0))))
+		var facing := -at.normalized()
+		facings.append(Vector4(facing.x, facing.y, facing.z, 0.0))
+	directions.resize(Satellites.MAX_MOONS)
+	facings.resize(Satellites.MAX_MOONS)
+	var center := Vector3(-eye[0], -eye[1], -eye[2])
+	for material in [planet.material, sky_material]:
+		material.set_shader_parameter("star_direction", clock.direction())
+		material.set_shader_parameter("moon_direction", directions)
+		material.set_shader_parameter("moon_facing", facings)
+		material.set_shader_parameter("ring_center", center)
 
 
 func _update_weather(view: Camera3D, under: Vector3, height: float, daylight: float, light: Vector3) -> void:

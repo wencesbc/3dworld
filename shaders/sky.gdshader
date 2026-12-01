@@ -16,6 +16,7 @@ uniform float water_depth = 1.0;          // of the camera
 
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
+#include "res://shaders/satellites.gdshaderinc"
 
 float hash(vec3 p) {
 	p = fract(p * 0.1031);
@@ -36,6 +37,12 @@ void sky() {
 	// A bright sky hides the stars.
 	float brightness_here = dot(scattered, vec3(0.2126, 0.7152, 0.0722));
 	color += stars * (1.0 - smoothstep(0.004, 0.08, brightness_here));
+	// Moons and rings, seen through the air.
+	vec3 starlight = sun_color * 1.4;
+	vec4 moon = moon_discs(EYEDIR);
+	color = mix(color, moon.rgb * starlight, moon.a);
+	vec4 ring = rings_along(EYEDIR, 1.0e12);
+	color = mix(color, ring.rgb * starlight, ring.a);
 	color *= through * (1.0 - veil);
 
 	if (show_sun) {

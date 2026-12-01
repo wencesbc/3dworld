@@ -9,6 +9,7 @@ La semilla decide la estrella, la órbita y la masa. De ahí salen la gravedad, 
 ## Qué incluye
 
 - **Física del sistema:** estrella única (clases M, K, G, F y A), distancia, gravedad, rotación, inclinación del eje, campo magnético y atmósfera. Son modelos simplificados, no una simulación.
+- **Lunas y anillos:** el número de lunas depende del espacio gravitatorio del planeta (esfera de Hill) y sus periodos de la ley de Kepler; se ven en el cielo con su fase. Los planetas masivos y fríos tienen más a menudo anillos, que proyectan sombra.
 - **Terreno:** continentes, cordilleras, fosas, valles, volcanes, cañones y cráteres, según el tipo de planeta. El relieve proyecta sombras que siguen la hora del día.
 - **Agua:** mares, ríos y lagos; agua, hielo o metano según presión y temperatura.
 - **Vida:** biomas por temperatura y humedad, y especies de plantas propias de cada planeta (la gravedad alta produce plantas bajas y robustas).
@@ -148,7 +149,7 @@ Las posiciones se calculan en 64 bits y la cámara permanece en el origen, para 
 - Los bosques densos son la vista más pesada (`K` oculta las plantas).
 - Vistos desde muy lejos (unos 40 km) los ríos aún tienen el borde dentado, y no hay erosión real.
 - Las montañas no proyectan sombra; la sombra de árboles y rocas es aproximada.
-- No hay fauna, lunas, anillos ni sistemas con varias estrellas.
+- No hay fauna ni sistemas con varias estrellas.
 
 ## Licencia
 

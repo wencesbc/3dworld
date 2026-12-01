@@ -41,6 +41,14 @@ var liquid: int                           # PlanetPhysics.Liquid
 var water_coverage: float
 var tectonics: int                        # PlanetPhysics.Tectonics
 
+# Moons and rings (see Satellites)
+var moons: Array = []                     # of Satellites.Moon
+var ring_inner := 0.0                     # meters from the center, 0 for none
+var ring_outer := 0.0
+var ring_opacity := 0.0
+var ring_color := Color.WHITE
+var ring_seed := 0.0
+
 # Continents
 var land_fraction: float                  # surface above the datum (height 0)
 var continent_size: float                 # wavelength of the continent noise
@@ -93,6 +101,7 @@ static func from_seed(value: int, preset := "") -> PlanetParams:
 	p.seed_value = value
 	p.preset_name = preset
 	PlanetPhysics.derive(p, rng, PlanetPhysics.PRESETS.get(preset, {}))
+	Satellites.generate(p)
 	p._relief(rng)
 	var calibrated: Dictionary = PlanetPhysics.PRESETS.get(preset, {}).get("relief", {})
 	for property in calibrated:
@@ -201,6 +210,8 @@ func describe_system() -> String:
 		"Distancia: %.3f UA   Luz recibida: %.2f × Tierra" % [distance, sunlight],
 		"Año: %.0f días   %s" % [year_days, spin],
 		"Inclinación del eje: %.1f°" % axial_tilt,
+		"",
+		Satellites.describe(self),
 	])
 
 

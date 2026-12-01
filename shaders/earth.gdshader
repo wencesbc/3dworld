@@ -19,6 +19,7 @@ uniform vec3 water_fog : source_color = vec3(0.03, 0.22, 0.30);
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/terrain_shadow.gdshaderinc"
+#include "res://shaders/satellites.gdshaderinc"
 
 instance uniform float level = 0.0;
 instance uniform vec3 detail_offset = vec3(0.0);
@@ -215,9 +216,10 @@ void fragment() {
 	float sun_mu = dot(up, light_direction);
 	vec3 starlight = mix(vec3(1.0), pow(sun_color, vec3(2.2)), 0.8);
 	vec3 direct = starlight * atmo_sunlight(sun_mu) * (1.0 - weather_dim);
-	// Mountains block the star.
+	// Mountains block the star, and rings dim it.
 	if (sun_mu > -0.1) {
 		direct *= relief_light(world_position, light_direction, 48);
+		direct *= ring_shadow(world_position);
 	}
 	vec3 fill = mix(starlight, pow(sky_color, vec3(1.0)) * 1.3, 0.45 * atmo_strength);
 	color *= ambient * fill * (1.0 - 0.35 * weather_dim) + 1.15 * diffuse * mix(1.0, globe, 0.3) * direct
@@ -265,6 +267,12 @@ void fragment() {
 			vec3 before = atmo_scatter(-to_eye, cloud_distance, light_direction, 6, through);
 			color = mix(color, weather_apply(lit * through + before, cloud_distance * 0.15), cloud.a);
 		}
+	}
+
+	// Rings between a camera in space and the ground.
+	vec4 ring = rings_along(normalize(world_position), length(world_position));
+	if (ring.a > 0.0) {
+		color = mix(color, ring.rgb * starlight, ring.a);
 	}
 
 	if (underwater) {
