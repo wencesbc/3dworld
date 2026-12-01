@@ -1,0 +1,632 @@
+extends Node3D
+
+const DEFAULT_SEED := 1
+
+var planet: Planet
+var vegetation: Vegetation
+var camera: OrbitCamera
+var street: StreetView
+var long_press: LongPress
+var clock := SunClock.new()
+var weather := Weather.new()
+var precipitation: Precipitation
+var minimap: Minimap
+var environment: Environment
+var walking := false
+var hud: Label
+var seed_edit: LineEdit
+var preset_list: OptionButton
+var info_panel: PanelContainer
+var sky_material: ShaderMaterial
+var params_label: Label
+
+var _toggles := {"show_graticule": false, "show_lod": false, "show_colors": true}
+var _exaggerate := true
+var _biome := ""
+var _weather_settled := false
+var _weather_spot := Vector2.ZERO
+var _atmosphere := true
+var _clouds := true
+## 0: real star at ground level and headlight on the map, 1: real everywhere,
+## 2: headlight everywhere.
+var _sun_mode := 0
+
+
+func _ready() -> void:
+	RenderingServer.set_debug_generate_wireframes(true)
+
+	environment = Environment.new()
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = preload("res://shaders/sky.gdshader")
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = Sky.new()
+	# The sky is only looked at, never used for lighting.
+	environment.sky.radiance_size = Sky.RADIANCE_SIZE_32
+	environment.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	environment.sky.sky_material = sky_material
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	add_child(world)
+
+	planet = Planet.new()
+	add_child(planet)
+
+	vegetation = Vegetation.new()
+	add_child(vegetation)
+
+	camera = OrbitCamera.new()
+	add_child(camera)
+
+	precipitation = Precipitation.new()
+	add_child(precipitation)
+
+	street = StreetView.new()
+	street.planet = planet
+	street.set_process_unhandled_input(false)
+	add_child(street)
+
+	_build_interface()
+
+	var seed_text := str(DEFAULT_SEED)
+	var preset := "Tierra"
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--seed="):
+			seed_text = argument.trim_prefix("--seed=")
+			preset = ""
+		elif argument.begins_with("--preset="):
+			preset = argument.trim_prefix("--preset=")
+	generate(seed_text, preset)
+
+
+## A seed can be a number or any text. `preset` fixes the physics of a real
+## body; empty derives everything from the seed.
+func generate(seed_text: String, preset := "") -> void:
+	seed_text = seed_text.strip_edges()
+	if seed_text.is_empty():
+		seed_text = str(DEFAULT_SEED)
+	var value := seed_text.to_int() if seed_text.is_valid_int() else seed_text.hash()
+	if walking:
+		leave_ground()
+	var terrain := Terrain.new(PlanetParams.from_seed(value, preset))
+	planet.generate(terrain)
+	camera.terrain = terrain
+	camera.target_range = home_range()
+	camera.distance = camera.target_range
+	camera.snap_to_ground()
+	clock.reset(terrain.params, camera.lon)
+	weather.reset(terrain)
+	_weather_settled = false
+	minimap.set_planet(terrain)
+	vegetation.set_planet(terrain)
+	seed_edit.text = seed_text
+	for i in preset_list.item_count:
+		if preset_list.get_item_text(i) == preset or (preset.is_empty() and i == 0):
+			preset_list.select(i)
+	_apply_atmosphere(terrain.params)
+	_update_params()
+
+
+## Distance from which the whole planet fits on screen.
+func home_range() -> float:
+	return planet.terrain.a * 2.8
+
+
+func _apply_atmosphere(p: PlanetParams) -> void:
+	var sky := Appearance.sky_color(p)
+	var star := PlanetPhysics.star_color(p.star_temperature)
+	planet.material.set_shader_parameter("sky_color", sky)
+	planet.material.set_shader_parameter("sun_color", Appearance.as_vector(star))
+	vegetation.set_parameter("sky_color", sky)
+	vegetation.set_parameter("sun_color", Appearance.as_vector(star))
+	for material in _air_materials():
+		Appearance.apply_atmosphere(material, p)
+		material.set_shader_parameter("water_fog", Appearance.liquid_fog(p))
+		material.set_shader_parameter("cloud_height", Appearance.cloud_height(p))
+		material.set_shader_parameter("equator_radius", planet.terrain.a)
+		material.set_shader_parameter("polar_squash", planet.terrain.a / planet.terrain.b)
+	sky_material.set_shader_parameter("sun_color", star)
+	# Apparent size of the star, which is 0.27 degrees of radius from Earth.
+	sky_material.set_shader_parameter("sun_radius", 0.00465 * p.star_radius / p.distance)
+
+
+## Materials that see through the air.
+func _air_materials() -> Array:
+	return [planet.material, sky_material] + vegetation.materials()
+
+
+func _describe_flora() -> String:
+	if not planet.terrain.params.is_living():
+		return ""
+	var entries := []
+	for slot in vegetation.genomes.size():
+		entries.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
+	var lines := []
+	for i in range(0, entries.size(), 2):
+		lines.append("  " + "   ".join(entries.slice(i, i + 2)))
+	return "\n".join(lines)
+
+
+func _update_params() -> void:
+	var terrain := planet.terrain
+	var p := terrain.params
+	var surface: String = PlanetPhysics.LIQUID_NAMES[p.liquid]
+	if terrain.water_enabled:
+		surface += "   %.0f %% de la superficie   Nivel: %+.0f m" % [terrain.water_coverage() * 100.0, terrain.sea_level]
+	elif p.liquid != PlanetPhysics.Liquid.NONE:
+		surface += " (oculto)"
+	var title := p.preset_name if not p.preset_name.is_empty() else "Planeta " + seed_edit.text
+	params_label.text = "\n".join([
+		title.to_upper(), p.describe(),
+		"SUPERFICIE", surface,
+		"Relieve: de %.0f a %+.0f m" % [terrain.height_quantile(0.0), terrain.height_quantile(1.0)],
+		"Vegetación: %s" % ("sí" if p.is_living() else "no (requiere N₂-O₂ y agua líquida)"),
+		_describe_flora(),
+	])
+
+
+## Raises or lowers the sea, within a range around the seed value.
+func change_sea_level(meters: float) -> void:
+	var terrain := planet.terrain
+	if terrain.params.liquid == PlanetPhysics.Liquid.NONE:
+		return
+	var base := terrain.initial_sea_level
+	terrain.sea_level = clampf(terrain.sea_level + meters, base - Planet.SEA_RANGE, base + Planet.SEA_RANGE)
+	_update_params()
+
+
+func _process(delta: float) -> void:
+	var view: Camera3D = street if walking else camera
+	clock.advance(delta)
+	view.update_camera(delta)
+	planet.underwater = walking and street.water_depth > 0.0 and planet.terrain.water_enabled
+	planet.update_view(view.eye, -view.basis.z)
+	# Plants gather around the observer, or around the point the map looks at.
+	var focus: PackedFloat64Array = view.eye
+	var clearance: float = view.ground_clearance
+	if not walking:
+		focus = planet.terrain.geodetic_to_ecef(camera.lat, camera.lon, camera.target_height)
+		clearance = camera.distance
+	vegetation.update_view(view.eye, focus, clearance)
+	_update_atmosphere(view)
+	_update_minimap()
+	_update_hud()
+
+
+func _update_atmosphere(view: Camera3D) -> void:
+	var lat: float = view.lat
+	var lon: float = view.lon
+	var clearance: float = view.ground_clearance
+	# From space a headlight from the upper left; near the ground a low sun in
+	# the northwest, which brings out the relief in tilted views.
+	var space := 0.0 if walking else smoothstep(2.0e5, 3.0e6, camera.distance)
+	var headlight := view.basis * Vector3(-0.55, 0.45, 0.7).normalized()
+	var sun := (Terrain.up(lat, lon) * 0.45
+		+ Terrain.north(lat, lon) * 0.6
+		- Terrain.east(lon) * 0.65).normalized()
+
+	var light: Vector3 = sun.slerp(headlight, space)
+	var real := _sun_mode == 1 or (_sun_mode == 0 and walking)
+	if real:
+		light = clock.direction()
+	var elevation_sine: float = Terrain.up(lat, lon).dot(light)
+	var daylight := smoothstep(-0.15, 0.25, elevation_sine) if real else 1.0
+	planet.material.set_shader_parameter("light_direction", light)
+	planet.material.set_shader_parameter("real_sun", real)
+	planet.material.set_shader_parameter("season", clock.season_strength())
+	minimap.set_season(clock.season_strength())
+	vegetation.set_parameter("light_direction", light)
+	vegetation.set_parameter("real_sun", real)
+	sky_material.set_shader_parameter("daylight", daylight)
+	var exaggeration := clampf(clearance / 120000.0, 1.0, 14.0) if _exaggerate and not walking else 1.0
+	planet.material.set_shader_parameter("exaggeration", exaggeration)
+
+	var p := planet.terrain.params
+	var cover := Appearance.veil(p) if _atmosphere else 0.0
+	# Clouds lie high up: they vanish as the camera descends below them.
+	planet.material.set_shader_parameter("veil", cover * smoothstep(3.0e4, 4.0e5, clearance))
+	# From below, an overcast hides the star.
+	sky_material.set_shader_parameter("veil", cover * (1.0 - smoothstep(3.0e4, 2.0e5, clearance)) * 0.9)
+	sky_material.set_shader_parameter("local_up", Terrain.up(lat, lon))
+	sky_material.set_shader_parameter("sun_direction", light)
+	sky_material.set_shader_parameter("show_sun", walking)
+
+	# Camera position in the space where the ellipsoid is a sphere, for clouds.
+	var terrain := planet.terrain
+	var squash := terrain.a / terrain.b
+	var eye: PackedFloat64Array = view.eye
+	var scaled_y := eye[1] * squash
+	var scaled_height := sqrt(eye[0] * eye[0] + scaled_y * scaled_y + eye[2] * eye[2]) - terrain.a
+	var clouds := Appearance.cloud_cover(p) if _atmosphere and _clouds else 0.0
+	for material in _air_materials():
+		material.set_shader_parameter("atmo_strength", 1.0 if _atmosphere and p.pressure > 0.0 else 0.0)
+		material.set_shader_parameter("equator_radius", terrain.a)
+		material.set_shader_parameter("polar_squash", squash)
+		material.set_shader_parameter("camera_scaled", Vector3(eye[0], scaled_y, eye[2]))
+		material.set_shader_parameter("camera_height", scaled_height)
+		material.set_shader_parameter("cloud_cover", 0.0 if planet.underwater else clouds)
+		material.set_shader_parameter("underwater", planet.underwater)
+	vegetation.set_parameter("underwater", planet.underwater)
+	sky_material.set_shader_parameter("water_depth", maxf(street.water_depth, 0.0))
+	_update_weather(view, Vector3(eye[0], scaled_y, eye[2]).normalized(), scaled_height, daylight, light)
+
+
+func _update_weather(view: Camera3D, under: Vector3, height: float, daylight: float, light: Vector3) -> void:
+	var terrain := planet.terrain
+	var lat: float = view.lat
+	var lon: float = view.lon
+	# A jump to another place brings its weather at once.
+	var jumped := _weather_spot.distance_to(Vector2(lat, lon)) > 0.01
+	_weather_spot = Vector2(lat, lon)
+	weather.update(lat, lon, clock.hours, clock.season_strength(), get_process_delta_time(),
+		jumped or not _weather_settled)
+	_weather_settled = true
+
+	var base := Appearance.cloud_base(terrain)
+	var top := base + 2200.0 + 4500.0 * weather.storm
+	var active := _atmosphere and _clouds and weather.exists()
+	# Rain and murk exist under the clouds.
+	var below := (1.0 - smoothstep(base - 200.0, base + 1200.0, height)) if active else 0.0
+	if planet.underwater:
+		below = 0.0
+	var dim := weather.dimming() * (1.0 - smoothstep(base, top, height)) if active else 0.0
+	var murk := Color(0.42, 0.46, 0.52)
+	if weather.snow > weather.rain and weather.snow > weather.dust:
+		murk = Color(0.62, 0.65, 0.70)
+	elif weather.dust > weather.rain:
+		var ground: Color = Appearance.palette(terrain.params)[2]
+		murk = ground * 0.8
+	murk = murk.srgb_to_linear() * (0.02 + 0.98 * daylight) * (1.0 - 0.4 * weather.storm)
+	var visibility := weather.visibility() / maxf(below, 1.0e-6) if below > 0.0 else 1.0e9
+	for material in _air_materials():
+		material.set_shader_parameter("local_direction", under)
+		material.set_shader_parameter("local_cover", weather.cloudiness if active else -1.0)
+		material.set_shader_parameter("storm_amount", weather.storm if active else 0.0)
+		material.set_shader_parameter("cloud_base", base)
+		material.set_shader_parameter("cloud_top", top)
+		material.set_shader_parameter("weather_visibility", minf(visibility, 1.0e9))
+		material.set_shader_parameter("weather_color", Appearance.as_vector(murk))
+		material.set_shader_parameter("weather_dim", dim)
+		material.set_shader_parameter("lightning", weather.flash * below)
+	vegetation.set_parameter("weather_dim", dim)
+	vegetation.set_parameter("wind", weather.wind() if active else 1.0)
+	precipitation.show_weather(weather, terrain.params, below if walking or view.ground_clearance < 300.0 else 0.0,
+		Terrain.up(lat, lon), Terrain.east(lon), daylight)
+
+
+func _update_minimap() -> void:
+	if walking:
+		minimap.show_view(street.lat, street.lon, street.heading, 0.0, planet.terrain.water_level())
+		return
+	# Angle of the planet covered by half the screen height.
+	var footprint := camera.distance * tan(deg_to_rad(camera.fov) * 0.5) / planet.terrain.a
+	minimap.show_view(camera.lat, camera.lon, camera.heading, footprint, planet.terrain.water_level())
+
+
+## Moves to a point chosen on the minimap, keeping the current mode.
+func _on_minimap_travel(lat: float, lon: float) -> void:
+	if walking:
+		enter_ground(lat, lon)
+	else:
+		camera.target_lat = clampf(lat, -OrbitCamera.MAX_LAT, OrbitCamera.MAX_LAT)
+		camera.target_lon = lon
+
+
+func face_north() -> void:
+	if walking:
+		street.heading = 0.0
+		street.pitch = 0.0
+	else:
+		camera.heading = 0.0
+		camera.tilt = 0.0
+
+
+## Stands on the terrain at a geodetic position (radians).
+func enter_ground(lat: float, lon: float) -> void:
+	var heading := street.heading if walking else camera.heading
+	walking = true
+	street.enter(lat, lon, heading)
+	_activate(street, camera)
+
+
+## Returns to the orbit view, looking at the place just visited.
+func leave_ground() -> void:
+	walking = false
+	camera.jump_to(rad_to_deg(street.lat), rad_to_deg(street.lon), 3000.0, 55.0, rad_to_deg(street.heading))
+	_activate(camera, street)
+
+
+func _activate(active: Camera3D, inactive: Camera3D) -> void:
+	inactive.set_process_unhandled_input(false)
+	active.set_process_unhandled_input(true)
+	active.current = true
+	# So that the first frame already has a valid position.
+	active.update_camera(0.0)
+
+
+func _on_long_press(screen_position: Vector2) -> void:
+	var view: Camera3D = street if walking else camera
+	var hit := _pick(view.eye, view.project_ray_normal(screen_position))
+	if hit != Vector2.INF:
+		enter_ground(hit.x, hit.y)
+
+
+## Latitude and longitude (radians) where a ray from `origin` meets the drawn
+## terrain, or Vector2.INF if it misses.
+func _pick(origin: PackedFloat64Array, direction: Vector3) -> Vector2:
+	var terrain := planet.terrain
+	# Start at the ellipsoid that encloses all the terrain.
+	var top := maxf(terrain.max_height, terrain.water_level())
+	var ra := terrain.a + top
+	var rb := terrain.b + top
+	var o := [origin[0] / ra, origin[1] / rb, origin[2] / ra]
+	var d := [direction.x / ra, direction.y / rb, direction.z / ra]
+	var qa: float = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+	var qb: float = o[0] * d[0] + o[1] * d[1] + o[2] * d[2]
+	var qc: float = o[0] * o[0] + o[1] * o[1] + o[2] * o[2] - 1.0
+	var discriminant := qb * qb - qa * qc
+	if discriminant < 0.0:
+		return Vector2.INF
+	var t := maxf((-qb - sqrt(discriminant)) / qa, 0.0)
+	var end := (-qb + sqrt(discriminant)) / qa
+
+	var above := t
+	for step in 2000:
+		if t > end:
+			break
+		var p := _along(origin, direction, t)
+		var where := terrain.ecef_to_latlon(p)
+		var height := terrain.altitude(p) - planet.ground_height(where.x, where.y)
+		if height <= 0.0:
+			# Bisect between the last point above and this one.
+			for i in 30:
+				var middle := (above + t) * 0.5
+				var q := _along(origin, direction, middle)
+				var at := terrain.ecef_to_latlon(q)
+				if terrain.altitude(q) > planet.ground_height(at.x, at.y):
+					above = middle
+				else:
+					t = middle
+			return terrain.ecef_to_latlon(_along(origin, direction, t))
+		above = t
+		t += maxf(height * 0.3, maxf(t * 0.001, 0.5))
+	return Vector2.INF
+
+
+func _along(origin: PackedFloat64Array, direction: Vector3, t: float) -> PackedFloat64Array:
+	return PackedFloat64Array([
+		origin[0] + direction.x * t,
+		origin[1] + direction.y * t,
+		origin[2] + direction.z * t])
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		get_viewport().gui_release_focus()
+	if not (event is InputEventKey and event.pressed):
+		return
+	# Time keys repeat while held.
+	match event.physical_keycode:
+		KEY_4:
+			clock.hours -= planet.terrain.params.rotation_hours / 48.0
+		KEY_5:
+			clock.hours += planet.terrain.params.rotation_hours / 48.0
+		KEY_6:
+			clock.season_offset -= TAU / 24.0
+		KEY_7:
+			clock.season_offset += TAU / 24.0
+	# Sea level keys repeat while held.
+	var sea_step := 100.0 if event.shift_pressed else 10.0
+	if event.physical_keycode == KEY_PERIOD:
+		change_sea_level(sea_step)
+	elif event.physical_keycode == KEY_COMMA:
+		change_sea_level(-sea_step)
+	if event.echo:
+		return
+	match event.physical_keycode:
+		KEY_B:
+			if planet.terrain.params.liquid != PlanetPhysics.Liquid.NONE:
+				planet.terrain.water_enabled = not planet.terrain.water_enabled
+				_update_params()
+		KEY_T:
+			_atmosphere = not _atmosphere
+		KEY_1:
+			clock.rate_index = maxi(clock.rate_index - 1, 0)
+		KEY_2:
+			clock.rate_index = mini(clock.rate_index + 1, SunClock.RATES.size() - 1)
+		KEY_3:
+			clock.rate_index = 0 if clock.rate_index > 0 else 2
+		KEY_Y:
+			clock.set_noon(street.lon if walking else camera.lon)
+		KEY_U:
+			_sun_mode = (_sun_mode + 1) % 3
+		KEY_8:
+			weather.forced = (weather.forced + 1) % Weather.FORCED_NAMES.size()
+		KEY_O:
+			_clouds = not _clouds
+		KEY_K:
+			vegetation.visible = not vegetation.visible
+		KEY_I:
+			info_panel.visible = not info_panel.visible
+		KEY_G:
+			_toggle("show_graticule")
+		KEY_L:
+			_toggle("show_lod")
+		KEY_C:
+			_toggle("show_colors")
+		KEY_V:
+			_exaggerate = not _exaggerate
+		KEY_F:
+			var viewport := get_viewport()
+			viewport.debug_draw = Viewport.DEBUG_DRAW_DISABLED if viewport.debug_draw == Viewport.DEBUG_DRAW_WIREFRAME else Viewport.DEBUG_DRAW_WIREFRAME
+		KEY_R:
+			_random_seed()
+		KEY_J:
+			_random_living()
+		KEY_ESCAPE:
+			if walking:
+				leave_ground()
+		KEY_N:
+			face_north()
+		KEY_M:
+			minimap.visible = not minimap.visible
+		KEY_H:
+			if walking:
+				leave_ground()
+			camera.heading = 0.0
+			camera.tilt = 0.0
+			camera.target_range = home_range()
+
+
+func _toggle(parameter: String) -> void:
+	_toggles[parameter] = not _toggles[parameter]
+	planet.material.set_shader_parameter(parameter, _toggles[parameter])
+
+
+func _random_seed() -> void:
+	generate(str(randi()))
+
+
+## Random seeds until one gives a planet with plants: about 1 in 50 does.
+func _random_living() -> void:
+	for attempt in 5000:
+		var value := randi()
+		if PlanetParams.from_seed(value).is_living():
+			generate(str(value))
+			return
+
+
+func _build_interface() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	long_press = LongPress.new()
+	long_press.triggered.connect(_on_long_press)
+	layer.add_child(long_press)
+
+	minimap = Minimap.new()
+	minimap.travel_requested.connect(_on_minimap_travel)
+	minimap.north_requested.connect(face_north)
+	layer.add_child(minimap)
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 12)
+
+	var column := VBoxContainer.new()
+	column.position = Vector2(16, 12)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(column)
+
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	row.add_child(_label("Semilla"))
+	seed_edit = LineEdit.new()
+	seed_edit.custom_minimum_size.x = 200
+	seed_edit.text_submitted.connect(func(text):
+		seed_edit.release_focus()
+		generate(text))
+	row.add_child(seed_edit)
+	row.add_child(_button("Generar", func(): generate(seed_edit.text)))
+	row.add_child(_button("Aleatoria (R)", _random_seed))
+	row.add_child(_button("Con vida (J)", _random_living))
+	preset_list = OptionButton.new()
+	preset_list.focus_mode = Control.FOCUS_NONE
+	preset_list.add_item("Según semilla")
+	for preset in PlanetPhysics.PRESETS:
+		preset_list.add_item(preset)
+	preset_list.item_selected.connect(func(index):
+		generate(seed_edit.text, "" if index == 0 else preset_list.get_item_text(index)))
+	row.add_child(preset_list)
+
+	info_panel = PanelContainer.new()
+	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color(0.02, 0.03, 0.05, 0.65)
+	background.set_corner_radius_all(6)
+	background.set_content_margin_all(10)
+	info_panel.add_theme_stylebox_override("panel", background)
+	layer.add_child(info_panel)
+	params_label = _label("")
+	params_label.add_theme_font_size_override("font_size", 12)
+	params_label.add_theme_constant_override("line_spacing", 0)
+	info_panel.add_child(params_label)
+	info_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	info_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hud = _label("")
+	column.add_child(hud)
+
+
+func _label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 4)
+	return label
+
+
+func _button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(action)
+	return button
+
+
+func _update_hud() -> void:
+	var view: Camera3D = street if walking else camera
+	var lat := rad_to_deg(view.lat)
+	var lon := rad_to_deg(wrapf(view.lon, -PI, PI))
+	var ground: float = street.ground_height if walking else camera.target_height
+	var place := "Terreno: %.0f m" % ground
+	if planet.terrain.water_enabled:
+		var level := planet.terrain.sea_level
+		place = "Sobre el mar o hielo" if ground <= level + 0.01 else "Terreno: %.0f m sobre el mar" % (ground - level)
+	var lines := [
+		"",
+		"%.5f° %s   %.5f° %s   %s" % [absf(lat), "N" if lat >= 0.0 else "S", absf(lon), "E" if lon >= 0.0 else "W", place],
+	]
+	if walking:
+		var posture := "A pie   Ojos a %s sobre el suelo" % _format(street.eye_height)
+		if street.water_depth > 0.0 and planet.terrain.water_enabled:
+			posture = "Buceando a %s" % _format(street.water_depth)
+		elif street.swimming and street.eye_height <= StreetView.EYE_HEIGHT:
+			posture = "Nadando"
+		lines.append("%s   Rumbo: %.0f°" % [posture, fposmod(rad_to_deg(street.heading), 360.0)])
+	else:
+		lines.append("Altura sobre suelo: %s   Distancia: %s" % [_format(camera.ground_clearance), _format(camera.distance)])
+		lines.append("Rumbo: %.0f°   Inclinación: %.0f°" % [fposmod(rad_to_deg(camera.heading), 360.0), rad_to_deg(camera.tilt)])
+	if planet.terrain.params.is_living():
+		# Sampling the climate is cheap but not free: refresh a few times a second.
+		if Engine.get_process_frames() % 15 == 0 or _biome.is_empty():
+			_biome = planet.terrain.biome_at(view.lat, view.lon)
+		lines.append("%s   Plantas: %d" % [_biome, vegetation.plant_count])
+	var solar := clock.local_time(view.lon)
+	var altitude_degrees := rad_to_deg(asin(clampf(Terrain.up(view.lat, view.lon).dot(clock.direction()), -1.0, 1.0)))
+	lines.append("Hora local %02d:%02d   Sol a %+.0f°   Día %d de %d   Tiempo ×%d   Luz: %s" % [
+		int(solar), int(fposmod(solar, 1.0) * 60.0), altitude_degrees,
+		int(clock.orbit_phase() / TAU * planet.terrain.params.year_days) + 1, int(planet.terrain.params.year_days),
+		int(clock.rate()), ["auto", "real", "fija"][_sun_mode]])
+	if weather.exists():
+		lines.append("Tiempo atmosférico: " + weather.describe())
+	lines.append("FPS: %d   Chunks: %d   Nivel máx: %d   Pendientes: %d" % [Engine.get_frames_per_second(), planet.visible_count, planet.max_visible_level, planet.pending_count])
+	lines.append("")
+	if walking:
+		lines.append_array([
+			"Arrastrar: mirar   Rueda/pellizco: zoom   Clic largo: ir a ese punto   Esc: volver al mapa",
+			"WASD/flechas andar (Shift rápido)  Q/E girar  X/Z subir/bajar (Z en el agua: bucear)  N norte",
+		])
+	else:
+		lines.append_array([
+			"Arrastrar: mover   Rueda/pellizco: zoom   Clic derecho o Shift+arrastrar: girar/inclinar",
+			"Clic largo: situarse en el suelo",
+			"WASD mover  Q/E rumbo  Z/X zoom  N norte  H inicio",
+		])
+	lines.append(", / . bajar o subir el mar (Shift ×10)  B ocultar agua")
+	lines.append("Miniglobo: clic para viajar, brújula para mirar al norte, M ocultar")
+	lines.append("Tiempo: 1/2 más lento o rápido  3 pausa  4/5 hora  6/7 estación  Y mediodía aquí  8 clima  U tipo de luz")
+	lines.append("C colores  V relieve exagerado  T atmósfera  O nubes  K plantas  I ficha  G retícula  L LOD  F malla")
+	hud.text = "\n".join(lines)
+
+
+func _format(meters: float) -> String:
+	if meters < 10000.0:
+		return "%.1f m" % meters
+	return "%.1f km" % (meters / 1000.0)

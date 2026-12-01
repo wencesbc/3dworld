@@ -1,0 +1,7 @@
+.godot/
+.mono/
+bin/
+obj/
+*.user
+.DS_Store
+export_credentials.cfg
