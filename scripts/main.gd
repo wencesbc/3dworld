@@ -38,6 +38,9 @@ var _clouds := true
 ## 0: real star at ground level and headlight on the map, 1: real everywhere,
 ## 2: headlight everywhere.
 var _sun_mode := 0
+## 0 visible, 1 thermal infrared, 2 echoes (see spectrum.gdshaderinc).
+var _spectrum := 0
+const SPECTRUM_NAMES := ["visible", "infrarrojo térmico", "ecos"]
 var _seed_text := ""
 var _notice := ""                         # shown on the HUD for a while
 var _notice_until := 0
@@ -190,6 +193,7 @@ func view_code() -> String:
 		["rate", clock.rate_index],
 		["sea", n.call(terrain.sea_level, 1)],
 		["light", _sun_mode],
+		["vision", _spectrum],
 		["weather", weather.forced],
 		["wet", n.call(weather.ground_wet, 3)],
 		["snowfall", n.call(weather.ground_snow, 3)],
@@ -222,6 +226,7 @@ func apply_view_code(code: String) -> bool:
 		clock.start_longitude = num.call("sunlon", clock.start_longitude)
 	clock.rate_index = clampi(int(num.call("rate", clock.rate_index)), 0, SunClock.RATES.size() - 1)
 	_sun_mode = clampi(int(num.call("light", _sun_mode)), 0, 2)
+	_set_spectrum(clampi(int(num.call("vision", 0)), 0, 2))
 	weather.forced = clampi(int(num.call("weather", 0)), 0, Weather.FORCED_NAMES.size() - 1)
 	# Kept by the first weather update, which only adds what is falling.
 	weather.ground_wet = clampf(num.call("wet", 0.0), 0.0, 1.0)
@@ -409,6 +414,7 @@ func _describe_controls() -> String:
 		"T atmósfera   O nubes   K plantas   9 animales   C colores",
 		"V relieve exagerado   G retícula   L LOD   F malla",
 		"M miniglobo (clic: viajar, brújula: norte)",
+		"0 visión: visible, infrarrojo térmico, ecos",
 		"I mostrar/ocultar panel   Tab cambiar pestaña",
 		"",
 		"INFORMAR DE UN ERROR",
@@ -444,6 +450,7 @@ func _process(delta: float) -> void:
 	vegetation.update_view(view.eye, clearance)
 	fauna.update_view(view.eye, view.lat, view.lon, clearance, walking, delta)
 	_update_atmosphere(view)
+	_update_spectrum(clearance)
 	_update_minimap()
 	_update_hud()
 
@@ -734,6 +741,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			vegetation.visible = not vegetation.visible
 		KEY_9:
 			fauna.visible = not fauna.visible
+		KEY_0:
+			_set_spectrum((_spectrum + 1) % 3)
 		KEY_I:
 			info_panel.visible = not info_panel.visible
 		KEY_TAB:
@@ -769,6 +778,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera.heading = 0.0
 			camera.tilt = 0.0
 			camera.target_range = home_range()
+
+
+func _set_spectrum(mode: int) -> void:
+	_spectrum = mode
+	RenderingServer.global_shader_parameter_set("spectrum_mode", mode)
+
+
+## Temperatures the infrared view spreads its colors over: around the air here
+## on the ground, the whole planet from space.
+func _update_spectrum(clearance: float) -> void:
+	if _spectrum == 0:
+		return
+	var p := planet.terrain.params
+	var air: float = weather.temperature if weather.exists() else p.temperature
+	var space := smoothstep(5.0e3, 2.0e5, clearance)
+	var cold := lerpf(air - 30.0, p.temperature - p.temperature_contrast * 0.7 - 10.0, space)
+	var hot := lerpf(air + 30.0, p.temperature + p.temperature_contrast * 0.5 + 25.0, space)
+	# Warm-blooded where there is oxygen to burn.
+	var body := 18.0 if p.chemistry == Biology.Chemistry.OXYGEN else 7.0
+	RenderingServer.global_shader_parameter_set("spectrum_temps", Vector4(cold, hot, air, body))
 
 
 func _toggle(parameter: String) -> void:
@@ -946,9 +975,19 @@ func _update_hud() -> void:
 	if weather.exists():
 		lines.append("Tiempo atmosférico: " + weather.describe())
 	lines.append("FPS: %d   Chunks: %d   Nivel máx: %d   Pendientes: %d" % [Engine.get_frames_per_second(), planet.visible_count, planet.max_visible_level, planet.pending_count])
+	var dark := Biology.surface_light(planet.terrain.params) < 0.05 or (walking and _night_here(view))
+	if _spectrum != 0:
+		lines.append("Visión: %s (0 cambia)" % SPECTRUM_NAMES[_spectrum])
+	elif dark and planet.terrain.params.chemistry != Biology.Chemistry.NONE:
+		var sense := Biology.sense(planet.terrain.params.chemistry, planet.terrain.params)
+		lines.append("Poca luz: 0 para ver en %s, como los animales de aquí" % SPECTRUM_NAMES[maxi(sense, 1)])
 	lines.append("")
 	lines.append("Tab: sistema, planeta, vida y controles   P: copiar código de vista")
 	hud.text = "\n".join(lines)
+
+
+func _night_here(view: Camera3D) -> bool:
+	return Terrain.up(view.lat, view.lon).dot(clock.direction()) < -0.1
 
 
 func _format(meters: float) -> String:

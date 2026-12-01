@@ -124,6 +124,20 @@ static func sighted(chemistry: int, p: PlanetParams) -> bool:
 	return surface_light(p) > 0.05
 
 
+## How its animals perceive the world (see spectrum.gdshaderinc): 0 visible
+## light, 1 thermal infrared, 2 echoes. Thick air that hides the light carries
+## sound well; a dark but clear world leaves heat to sense.
+static func sense(chemistry: int, p: PlanetParams) -> int:
+	if chemistry == Chemistry.NONE or chemistry == Chemistry.ANAEROBIC:
+		return 0
+	if not sighted(chemistry, p):
+		return 2 if p.pressure > 2.0 else 1
+	return 0
+
+
+const SENSE_NAMES := ["luz visible", "infrarrojo térmico", "ecos"]
+
+
 ## Light of their own where the world is dark.
 static func glows(chemistry: int, p: PlanetParams) -> bool:
 	return chemistry == Chemistry.CLOUD or chemistry == Chemistry.METHANE or surface_light(p) < 0.08
@@ -207,10 +221,10 @@ static func describe(chemistry: int, p: PlanetParams) -> String:
 		["", "alta", "muy baja", "media", "baja", "baja", "baja"][chemistry], pace(chemistry, p) * 100.0])
 	var light := surface_light(p)
 	if chemistry != Chemistry.CLOUD and chemistry != Chemistry.ANAEROBIC:
-		if sighted(chemistry, p):
-			lines.append("Luz en el suelo: %s de la Tierra; los animales ven." % _share(light))
-		else:
-			lines.append("Luz en el suelo: %s de la Tierra; animales ciegos que se orientan por ecos." % _share(light))
+		lines.append("Luz en el suelo: %s de la Tierra; los animales perciben con %s." % [
+			_share(light), SENSE_NAMES[sense(chemistry, p)]])
+		if sense(chemistry, p) != 0:
+			lines.append("Pulsa 0 para ver como ellos.")
 	if glows(chemistry, p):
 		lines.append("Bioluminiscencia en la oscuridad.")
 	return "\n".join(lines)

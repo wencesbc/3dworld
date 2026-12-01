@@ -14,6 +14,7 @@ uniform float wind = 1.0;
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/plant_range.gdshaderinc"
 #include "res://shaders/terrain_shadow.gdshaderinc"
+#include "res://shaders/spectrum.gdshaderinc"
 
 varying vec3 world_normal;
 varying vec3 world_up;
@@ -120,4 +121,10 @@ void fragment() {
 	}
 	// Plants on the shore fade out when seen from under water.
 	ALBEDO = underwater ? color * exp(-length(world_position) / 30.0) : color;
+	// Leaves shed heat by evaporation: a little cooler than the air.
+	if (spectrum_mode == 1) {
+		ALBEDO = spectrum_thermal(spectrum_temps.z - (stone ? 0.0 : 4.0), length(world_position));
+	} else if (spectrum_mode == 2) {
+		ALBEDO = spectrum_echo(normal, normalize(-world_position), length(world_position), TIME);
+	}
 }

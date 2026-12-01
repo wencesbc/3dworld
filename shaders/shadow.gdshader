@@ -15,6 +15,7 @@ const float SHADOW_FAR = 600.0;
 
 #include "res://shaders/plant_range.gdshaderinc"
 #include "res://shaders/terrain_shadow.gdshaderinc"
+#include "res://shaders/spectrum.gdshaderinc"
 
 varying float fade;
 
@@ -43,6 +44,10 @@ void vertex() {
 	// No plant shadow inside the shadow of a mountain.
 	if (fade > 0.0) {
 		fade *= relief_light(base + up * 2.0, light_direction, relief_steps);
+	}
+	// Contact shadows are a thing of visible light.
+	if (spectrum_mode != 0) {
+		fade = 0.0;
 	}
 	if (fade <= 0.0) {
 		POSITION = vec4(0.0);

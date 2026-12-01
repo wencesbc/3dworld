@@ -14,6 +14,7 @@ La semilla decide la estrella, la órbita y la masa. De ahí salen la gravedad, 
 - **Agua:** mares, ríos y lagos; agua, hielo o metano según presión y temperatura.
 - **Vida:** biomas por temperatura y humedad, y especies de plantas propias de cada planeta (la gravedad alta produce plantas bajas y robustas).
 - **Bioquímicas:** la vida no es solo carbono y oxígeno. Según el disolvente líquido, la temperatura y la energía disponible, un planeta puede tener vida de carbono sin oxígeno (tapetes microbianos y estromatolitos, sin animales), de amoníaco (animales ciegos que se orientan por ecos, con caparazón), de metano a −180 °C (crecimiento lento y frágil, bioluminiscencia), de silicio en mundos ardientes (bosques de cristal) o flotante en la capa templada de las nubes de un mundo infernal. El selector junto a «Con vida (J)» busca una concreta.
+- **Otros sentidos:** donde la física impide ver (aire denso, poca luz), `0` cambia a infrarrojo térmico o a ecos, como percibirían los animales de ese planeta; el panel Vida dice cuál usan.
 - **Fauna:** cinco nichos (pastadores en manada, corredores, ramoneadores, cazadores y voladores) con cuerpos que salen de la física: la gravedad fija el tamaño, el grosor y el número de patas; el aire y la gravedad deciden si se puede volar y el tamaño de las alas; el frío da cuerpos más voluminosos y claros; una estrella tenue, ojos grandes y pelajes oscuros. Pastan, deambulan y huyen de quien va a pie.
 - **Cielo:** dispersión atmosférica, nubes, día y noche, estaciones, lluvia, nieve, tormentas y polvo. La lluvia moja el suelo y la nieve se acumula y se derrite.
 - **Vistas:** globo tipo Google Earth, vista a pie con buceo, y miniglobo con brújula.
@@ -115,6 +116,7 @@ En PowerShell, igual con `& $GODOT` en lugar de `"$GODOT"`. La semilla puede ser
 | Cambiar de pestaña (Sistema, Planeta, Vida, Controles) | `Tab` |
 | Copiar el código de vista | `P` |
 | Atmósfera / nubes / plantas y rocas / animales | `T` / `O` / `K` / `9` |
+| Visión: visible / infrarrojo térmico / ecos | `0` |
 | Colores / relieve exagerado / retícula | `C` / `V` / `G` |
 | Niveles de detalle / malla | `L` / `F` |
 

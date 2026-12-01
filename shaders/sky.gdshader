@@ -17,6 +17,7 @@ uniform float water_depth = 1.0;          // of the camera
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/satellites.gdshaderinc"
+#include "res://shaders/spectrum.gdshaderinc"
 
 float hash(vec3 p) {
 	p = fract(p * 0.1031);
@@ -76,6 +77,18 @@ void sky() {
 			float window = smoothstep(0.35, 0.95, upward) * exp(-water_depth * 0.05);
 			color = mix(color, vec3(0.55, 0.85, 0.9) * daylight * (0.85 + 0.15 * ripple), window * 0.8);
 		}
+	}
+	if (spectrum_mode == 1) {
+		// Cold sky, the star a white blaze.
+		float span = max(spectrum_temps.y - spectrum_temps.x, 1.0);
+		color = spectrum_heat_color((spectrum_temps.z - 40.0 - spectrum_temps.x) / span) * 0.35;
+		if (show_sun) {
+			float angle = acos(clamp(dot(EYEDIR, sun_direction), -1.0, 1.0));
+			color = mix(color, vec3(1.0), 1.0 - smoothstep(sun_radius * 0.9, sun_radius * 1.4, angle));
+		}
+	} else if (spectrum_mode == 2) {
+		// Nothing echoes from the open sky.
+		color = vec3(0.0);
 	}
 	COLOR = color;
 }

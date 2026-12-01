@@ -20,6 +20,7 @@ uniform vec3 water_fog : source_color = vec3(0.03, 0.22, 0.30);
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/terrain_shadow.gdshaderinc"
 #include "res://shaders/satellites.gdshaderinc"
+#include "res://shaders/spectrum.gdshaderinc"
 
 instance uniform float level = 0.0;
 instance uniform vec3 detail_offset = vec3(0.0);
@@ -283,5 +284,14 @@ void fragment() {
 		color = mix(water_fog * exp(-below * 0.012) * (0.05 + 0.95 * daylight), filtered, clarity);
 	}
 
+	if (spectrum_mode == 1) {
+		float above = has_sea() ? elevation - sea_level : elevation;
+		float kelvin = surface_temperature(lat, lon, max(above, 0.0), climate.y);
+		// Sunlit dry ground warms up; water barely does.
+		kelvin += (water ? 3.0 : 16.0) * diffuse * daylight;
+		color = spectrum_thermal(kelvin, length(world_position));
+	} else if (spectrum_mode == 2) {
+		color = spectrum_echo(normal, to_eye, length(world_position), TIME);
+	}
 	ALBEDO = color;
 }

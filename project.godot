@@ -58,3 +58,11 @@ relief_info={
 "type": "vec4",
 "value": Vector4(1, 1, 1, 0)
 }
+spectrum_mode={
+"type": "int",
+"value": 0
+}
+spectrum_temps={
+"type": "vec4",
+"value": Vector4(250, 320, 288, 15)
+}

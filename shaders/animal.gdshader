@@ -14,6 +14,7 @@ uniform bool underwater = false;
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/terrain_shadow.gdshaderinc"
+#include "res://shaders/spectrum.gdshaderinc"
 
 varying vec3 world_normal;
 varying vec3 world_up;
@@ -116,4 +117,10 @@ void fragment() {
 		color = weather_apply(color, length(world_position));
 	}
 	ALBEDO = color;
+	// Bodies run warmer than the air.
+	if (spectrum_mode == 1) {
+		ALBEDO = spectrum_thermal(spectrum_temps.z + spectrum_temps.w * (glowing > 0.5 ? 1.3 : 1.0), length(world_position));
+	} else if (spectrum_mode == 2) {
+		ALBEDO = spectrum_echo(normal, normalize(-world_position), length(world_position), TIME);
+	}
 }
