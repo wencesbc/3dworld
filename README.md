@@ -146,7 +146,7 @@ Las posiciones se calculan en 64 bits y la cámara permanece en el origen, para 
 ## Limitaciones conocidas
 
 - Los bosques densos son la vista más pesada (`K` oculta las plantas).
-- Los ríos se ven escalonados a media distancia y no hay erosión real.
+- Vistos desde muy lejos (unos 40 km) los ríos aún tienen el borde dentado, y no hay erosión real.
 - Las montañas no proyectan sombra; la sombra de árboles y rocas es aproximada.
 - La lluvia y la nieve no mojan ni se acumulan.
 - No hay fauna, lunas, anillos ni sistemas con varias estrellas.

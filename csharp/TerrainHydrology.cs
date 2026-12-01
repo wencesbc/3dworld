@@ -230,8 +230,10 @@ public partial class TerrainGenerator
 				// Vertices beside the line stay barely dry, so it does not break
 				// up between them.
 				double reach = Math.Max(riverWidth, spacing * 0.75);
+				// A ramp through the bank rather than wet or dry: between two
+				// vertices the shore lands where the bank is, not halfway.
 				if (riverWidth * 20.0 > spacing && riverDistance < reach * 2.0)
-					fresh = riverDistance < reach ? 0.6 : -0.5;
+					fresh = Math.Clamp((reach - riverDistance) / spacing * 1.2, -0.5, 0.6);
 			}
 			else if (riverDistance < riverWidth)
 			{
@@ -248,6 +250,12 @@ public partial class TerrainGenerator
 				double bank = level + 0.6 + 8.0 * t;
 				ground = Lerp(bank, natural, SmoothStep(0.0, 1.0, t));
 				fresh = Math.Max(Math.Min(level - ground, -0.4), Dry);
+				// Just past the bank, continue the 0.4 m of water at the edge of
+				// the channel down to dry over a vertex spacing, so that the
+				// shore is drawn where the bank is.
+				double edge = 0.4 - (riverDistance - riverWidth) / Math.Max(spacing, 0.5) * 0.8;
+				if (edge > -0.4)
+					fresh = Math.Max(fresh, edge);
 			}
 		}
 
