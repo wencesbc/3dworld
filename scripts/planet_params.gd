@@ -188,26 +188,35 @@ func _relief(rng: RandomNumberGenerator) -> void:
 	crater_depth_scale = pow(light, 0.2) * (0.5 if ice_world else 1.0)
 
 
-func describe() -> String:
+## Star and orbit, one line per fact, with section titles in capitals.
+func describe_system() -> String:
 	var spin := "acoplado por marea" if tidally_locked else "día de %.1f h" % rotation_hours
-	var air := PlanetPhysics.ATMOSPHERE_NAMES[atmosphere] as String
-	if pressure > 0.0:
-		air += "   Presión: %s bar" % String.num(pressure, 3 if pressure < 0.1 else 2)
 	return "\n".join([
 		"ESTRELLA",
 		"Clase %s   %.0f K" % [PlanetPhysics.star_class(star_temperature), star_temperature],
 		"Masa %.2f ☉   Radio %.2f ☉   Luz %s ☉" % [star_mass, star_radius, String.num(star_luminosity, 3)],
 		"Edad: %.1f mil millones de años" % age,
+		"",
 		"ÓRBITA",
 		"Distancia: %.3f UA   Luz recibida: %.2f × Tierra" % [distance, sunlight],
 		"Año: %.0f días   %s" % [year_days, spin],
 		"Inclinación del eje: %.1f°" % axial_tilt,
-		"PLANETA" + ("  (helado)" if ice_world else ""),
+	])
+
+
+## Body and atmosphere. The surface depends on the terrain: see main.gd.
+func describe_planet() -> String:
+	var air := PlanetPhysics.ATMOSPHERE_NAMES[atmosphere] as String
+	if pressure > 0.0:
+		air += "   Presión: %s bar" % String.num(pressure, 3 if pressure < 0.1 else 2)
+	return "\n".join([
+		"CUERPO" + ("  (helado)" if ice_world else ""),
 		"Masa %.3f × T   Radio %.0f km" % [mass, radius / 1000.0],
 		"Gravedad: %.2f g (%.1f m/s²)   Densidad %.1f g/cm³" % [gravity, gravity * 9.81, density],
 		"Velocidad de escape: %.1f km/s" % escape_velocity,
 		"Campo magnético: %.2f × Tierra" % magnetic_field,
 		PlanetPhysics.TECTONIC_NAMES[tectonics],
+		"",
 		"ATMÓSFERA",
 		air,
 		"Temperatura media: %.0f °C   Efecto invernadero: +%.0f °C" % [temperature - 273.15, greenhouse],

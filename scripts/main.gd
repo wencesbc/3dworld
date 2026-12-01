@@ -18,9 +18,12 @@ var walking := false
 var hud: Label
 var seed_edit: LineEdit
 var preset_list: OptionButton
-var info_panel: PanelContainer
+var info_panel: TabContainer             # Sistema, Planeta, Vida, Controles
 var sky_material: ShaderMaterial
-var params_label: Label
+var system_label: Label
+var planet_label: Label
+var life_label: Label
+var controls_label: Label
 
 var _toggles := {"show_graticule": false, "show_lod": false, "show_colors": true}
 var _exaggerate := true
@@ -32,6 +35,9 @@ var _clouds := true
 ## 0: real star at ground level and headlight on the map, 1: real everywhere,
 ## 2: headlight everywhere.
 var _sun_mode := 0
+var _seed_text := ""
+var _notice := ""                         # shown on the HUD for a while
+var _notice_until := 0
 
 
 func _ready() -> void:
@@ -80,13 +86,17 @@ func _ready() -> void:
 
 	var seed_text := str(DEFAULT_SEED)
 	var preset := "Tierra"
+	var view := ""
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--seed="):
 			seed_text = argument.trim_prefix("--seed=")
 			preset = ""
 		elif argument.begins_with("--preset="):
 			preset = argument.trim_prefix("--preset=")
-	generate(seed_text, preset)
+		elif argument.begins_with("--view="):
+			view = argument.trim_prefix("--view=")
+	if view.is_empty() or not apply_view_code(view):
+		generate(seed_text, preset)
 
 
 ## The terrain generator is C#: the standard Godot build cannot run it.
@@ -116,6 +126,7 @@ func generate(seed_text: String, preset := "") -> void:
 	var value := seed_text.to_int() if seed_text.is_valid_int() else seed_text.hash()
 	if walking:
 		leave_ground()
+	_seed_text = seed_text
 	var terrain := Terrain.new(PlanetParams.from_seed(value, preset))
 	planet.generate(terrain)
 	camera.terrain = terrain
@@ -133,6 +144,124 @@ func generate(seed_text: String, preset := "") -> void:
 			preset_list.select(i)
 	_apply_atmosphere(terrain.params)
 	_update_params()
+
+
+## Code that reproduces the current view: see ViewCode.
+func view_code() -> String:
+	var n := ViewCode.number
+	var terrain := planet.terrain
+	var size := get_viewport().get_visible_rect().size
+	var fields := [
+		["seed", _seed_text],
+		["preset", terrain.params.preset_name],
+		["mode", "walk" if walking else "map"],
+	]
+	if walking:
+		fields.append_array([
+			["lat", n.call(rad_to_deg(street.lat), 7)],
+			["lon", n.call(rad_to_deg(street.lon), 7)],
+			["head", n.call(rad_to_deg(street.heading), 2)],
+			["pitch", n.call(rad_to_deg(street.pitch), 2)],
+			["eye", n.call(street.eye_height, 2)],
+			["dive", n.call(street.dive, 2)],
+			["fov", n.call(street.fov, 1)],
+		])
+	else:
+		fields.append_array([
+			["lat", n.call(rad_to_deg(camera.target_lat), 7)],
+			["lon", n.call(rad_to_deg(camera.target_lon), 7)],
+			["range", n.call(camera.target_range, 1)],
+			["head", n.call(rad_to_deg(camera.heading), 2)],
+			["tilt", n.call(rad_to_deg(camera.tilt), 2)],
+		])
+	fields.append_array([
+		["hours", n.call(clock.hours, 4)],
+		["season", n.call(clock.season_offset, 5)],
+		["sunlon", n.call(clock.start_longitude, 6)],
+		["rate", clock.rate_index],
+		["sea", n.call(terrain.sea_level, 1)],
+		["light", _sun_mode],
+		["weather", weather.forced],
+		["on", ViewCode.flags({
+			"w": terrain.water_enabled, "a": _atmosphere, "c": _clouds,
+			"k": vegetation.visible, "x": _exaggerate,
+			"o": _toggles["show_colors"], "g": _toggles["show_graticule"], "l": _toggles["show_lod"],
+			"f": get_viewport().debug_draw == Viewport.DEBUG_DRAW_WIREFRAME,
+			"i": info_panel.visible, "m": minimap.visible,
+		})],
+		["win", "%dx%d" % [size.x, size.y]],
+		["os", OS.get_name()],
+	])
+	return ViewCode.encode(fields)
+
+
+## Restores a view from view_code(). False if `code` is not one.
+func apply_view_code(code: String) -> bool:
+	var f := ViewCode.decode(code)
+	if f.is_empty():
+		return false
+	var num := func(key: String, default: float) -> float:
+		return float(f[key]) if f.has(key) else default
+	generate(f.get("seed", str(DEFAULT_SEED)), f.get("preset", ""))
+	var terrain := planet.terrain
+
+	if f.has("hours"):
+		clock.hours = num.call("hours", 0.0)
+		clock.season_offset = num.call("season", 0.0)
+		clock.start_longitude = num.call("sunlon", clock.start_longitude)
+	clock.rate_index = clampi(int(num.call("rate", clock.rate_index)), 0, SunClock.RATES.size() - 1)
+	_sun_mode = clampi(int(num.call("light", _sun_mode)), 0, 2)
+	weather.forced = clampi(int(num.call("weather", 0)), 0, Weather.FORCED_NAMES.size() - 1)
+	if f.has("on"):
+		var on: String = f["on"]
+		terrain.water_enabled = "w" in on and terrain.params.liquid != PlanetPhysics.Liquid.NONE
+		_atmosphere = "a" in on
+		_clouds = "c" in on
+		vegetation.visible = "k" in on
+		_exaggerate = "x" in on
+		_set_toggle("show_colors", "o" in on)
+		_set_toggle("show_graticule", "g" in on)
+		_set_toggle("show_lod", "l" in on)
+		get_viewport().debug_draw = Viewport.DEBUG_DRAW_WIREFRAME if "f" in on else Viewport.DEBUG_DRAW_DISABLED
+		info_panel.visible = "i" in on
+		minimap.visible = "m" in on
+	if f.has("sea"):
+		change_sea_level(num.call("sea", terrain.sea_level) - terrain.sea_level)
+
+	var lat := deg_to_rad(num.call("lat", 25.0) as float)
+	var lon := deg_to_rad(num.call("lon", -10.0) as float)
+	var heading: float = num.call("head", 0.0)
+	if f.get("mode", "map") == "walk":
+		camera.jump_to(rad_to_deg(lat), rad_to_deg(lon), 3000.0, 55.0, heading)
+		walking = true
+		street.enter(lat, lon, deg_to_rad(heading))
+		street.pitch = deg_to_rad(num.call("pitch", 0.0))
+		street.eye_height = clampf(num.call("eye", StreetView.EYE_HEIGHT), StreetView.EYE_HEIGHT, StreetView.MAX_EYE_HEIGHT)
+		street.dive = maxf(num.call("dive", 0.0), 0.0)
+		street.fov = clampf(num.call("fov", StreetView.DEFAULT_FOV), 15.0, 90.0)
+		_activate(street, camera)
+	else:
+		var range_m: float = clampf(num.call("range", home_range()), OrbitCamera.MIN_RANGE, OrbitCamera.MAX_RANGE)
+		camera.jump_to(rad_to_deg(lat), rad_to_deg(lon), range_m, num.call("tilt", 0.0), heading)
+	_weather_settled = false
+	_update_params()
+	return true
+
+
+## Copies the view code to the clipboard and the console.
+func copy_view_code() -> void:
+	var code := view_code()
+	print("Código de vista: ", code)
+	if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+		DisplayServer.clipboard_set(code)
+		_show_notice("Código de vista copiado al portapapeles")
+	else:
+		_show_notice("Código de vista en la consola")
+
+
+func _show_notice(text: String) -> void:
+	_notice = text
+	_notice_until = Time.get_ticks_msec() + 3000
 
 
 ## Distance from which the whole planet fits on screen.
@@ -163,34 +292,88 @@ func _air_materials() -> Array:
 	return [planet.material, sky_material] + vegetation.materials()
 
 
-func _describe_flora() -> String:
-	if not planet.terrain.params.is_living():
-		return ""
-	var entries := []
-	for slot in vegetation.genomes.size():
-		entries.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
-	var lines := []
-	for i in range(0, entries.size(), 2):
-		lines.append("  " + "   ".join(entries.slice(i, i + 2)))
-	return "\n".join(lines)
-
-
+## Fixed facts about the planet: refreshed when it or the sea level changes.
 func _update_params() -> void:
 	var terrain := planet.terrain
 	var p := terrain.params
+	var title := p.preset_name if not p.preset_name.is_empty() else "Planeta " + _seed_text
+	system_label.text = p.describe_system()
 	var surface: String = PlanetPhysics.LIQUID_NAMES[p.liquid]
 	if terrain.water_enabled:
 		surface += "   %.0f %% de la superficie   Nivel: %+.0f m" % [terrain.water_coverage() * 100.0, terrain.sea_level]
 	elif p.liquid != PlanetPhysics.Liquid.NONE:
 		surface += " (oculto)"
-	var title := p.preset_name if not p.preset_name.is_empty() else "Planeta " + seed_edit.text
-	params_label.text = "\n".join([
-		title.to_upper(), p.describe(),
+	planet_label.text = "\n".join([
+		title.to_upper(), "",
+		p.describe_planet(), "",
 		"SUPERFICIE", surface,
 		"Relieve: de %.0f a %+.0f m" % [terrain.height_quantile(0.0), terrain.height_quantile(1.0)],
-		"Vegetación: %s" % ("sí" if p.is_living() else "no (requiere N₂-O₂ y agua líquida)"),
-		_describe_flora(),
 	])
+
+
+## What changes as the view moves: the open tab that depends on it.
+func _update_panel() -> void:
+	if not info_panel.visible or planet.terrain == null:
+		return
+	match info_panel.current_tab:
+		2:
+			life_label.text = _describe_life()
+		3:
+			controls_label.text = _describe_controls()
+
+
+func _describe_life() -> String:
+	var p := planet.terrain.params
+	if not p.is_living():
+		return "VEGETACIÓN\nNo hay: requiere atmósfera de N₂-O₂ y agua líquida."
+	var lines := ["AQUÍ", "%s   Plantas cerca: %d" % [_biome, vegetation.plant_count], "", "ESPECIES"]
+	for slot in vegetation.genomes.size():
+		lines.append("%s: %s" % [PlantGenome.SLOT_NAMES[slot], vegetation.genomes[slot].describe()])
+	if not vegetation.visible:
+		lines.append_array(["", "(plantas ocultas: K)"])
+	return "\n".join(lines)
+
+
+func _describe_controls() -> String:
+	var lines: Array
+	if walking:
+		lines = [
+			"A PIE",
+			"Arrastrar: mirar   Rueda/pellizco: zoom",
+			"WASD o flechas: andar (Shift rápido)",
+			"Q/E girar   X/Z subir/bajar (Z en el agua: bucear)",
+			"Clic largo: ir a ese punto   N mirar al norte",
+			"Esc volver al mapa",
+		]
+	else:
+		lines = [
+			"MAPA",
+			"Arrastrar o WASD: mover   Rueda/pellizco o Z/X: zoom",
+			"Clic derecho o Shift+arrastrar, Q/E: girar/inclinar",
+			"Clic largo: bajar al suelo   Doble clic: acercar",
+			"N norte   H vista inicial",
+		]
+	lines.append_array([
+		"",
+		"PLANETA",
+		"R aleatorio   J con vida",
+		", / . bajar o subir el mar (Shift ×10)   B ocultar agua",
+		"",
+		"TIEMPO",
+		"1/2 más lento o rápido   3 pausa   4/5 hora",
+		"6/7 estación   Y mediodía aquí   8 clima   U tipo de luz",
+		"",
+		"VISTA",
+		"T atmósfera   O nubes   K plantas   C colores",
+		"V relieve exagerado   G retícula   L LOD   F malla",
+		"M miniglobo (clic: viajar, brújula: norte)",
+		"I mostrar/ocultar panel   Tab cambiar pestaña",
+		"",
+		"INFORMAR DE UN ERROR",
+		"P copia un código con la semilla, posición, vista y hora.",
+		"Pegándolo en Semilla se vuelve exactamente aquí.",
+	])
+	return "\n".join(lines)
 
 
 ## Raises or lowers the sea, within a range around the seed value.
@@ -476,6 +659,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			vegetation.visible = not vegetation.visible
 		KEY_I:
 			info_panel.visible = not info_panel.visible
+		KEY_TAB:
+			info_panel.visible = true
+			info_panel.current_tab = (info_panel.current_tab + 1) % info_panel.get_tab_count()
 		KEY_G:
 			_toggle("show_graticule")
 		KEY_L:
@@ -496,6 +682,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				leave_ground()
 		KEY_N:
 			face_north()
+		KEY_P:
+			copy_view_code()
 		KEY_M:
 			minimap.visible = not minimap.visible
 		KEY_H:
@@ -507,8 +695,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _toggle(parameter: String) -> void:
-	_toggles[parameter] = not _toggles[parameter]
-	planet.material.set_shader_parameter(parameter, _toggles[parameter])
+	_set_toggle(parameter, not _toggles[parameter])
+
+
+func _set_toggle(parameter: String, value: bool) -> void:
+	_toggles[parameter] = value
+	planet.material.set_shader_parameter(parameter, value)
 
 
 func _random_seed() -> void:
@@ -553,11 +745,12 @@ func _build_interface() -> void:
 	row.add_child(_label("Semilla"))
 	seed_edit = LineEdit.new()
 	seed_edit.custom_minimum_size.x = 200
+	seed_edit.placeholder_text = "o pega un código de vista"
 	seed_edit.text_submitted.connect(func(text):
 		seed_edit.release_focus()
-		generate(text))
+		_submit_seed(text))
 	row.add_child(seed_edit)
-	row.add_child(_button("Generar", func(): generate(seed_edit.text)))
+	row.add_child(_button("Generar", func(): _submit_seed(seed_edit.text)))
 	row.add_child(_button("Aleatoria (R)", _random_seed))
 	row.add_child(_button("Con vida (J)", _random_living))
 	preset_list = OptionButton.new()
@@ -568,23 +761,47 @@ func _build_interface() -> void:
 	preset_list.item_selected.connect(func(index):
 		generate(seed_edit.text, "" if index == 0 else preset_list.get_item_text(index)))
 	row.add_child(preset_list)
+	row.add_child(_button("Copiar vista (P)", copy_view_code))
 
-	info_panel = PanelContainer.new()
-	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_panel = TabContainer.new()
+	info_panel.focus_mode = Control.FOCUS_NONE
+	info_panel.tab_focus_mode = Control.FOCUS_NONE
 	var background := StyleBoxFlat.new()
 	background.bg_color = Color(0.02, 0.03, 0.05, 0.65)
 	background.set_corner_radius_all(6)
 	background.set_content_margin_all(10)
 	info_panel.add_theme_stylebox_override("panel", background)
+	info_panel.add_theme_font_size_override("font_size", 13)
+	# Wide enough for all the tabs, so it does not jump when switching.
+	info_panel.custom_minimum_size.x = 340
 	layer.add_child(info_panel)
-	params_label = _label("")
-	params_label.add_theme_font_size_override("font_size", 12)
-	params_label.add_theme_constant_override("line_spacing", 0)
-	info_panel.add_child(params_label)
+	system_label = _panel_tab("Sistema")
+	planet_label = _panel_tab("Planeta")
+	life_label = _panel_tab("Vida")
+	controls_label = _panel_tab("Controles")
+	info_panel.tab_changed.connect(func(_tab): _update_panel())
 	info_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	info_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	hud = _label("")
 	column.add_child(hud)
+
+
+## The seed field also takes view codes.
+func _submit_seed(text: String) -> void:
+	if ViewCode.is_code(text):
+		if apply_view_code(text):
+			_show_notice("Vista restaurada")
+	else:
+		generate(text)
+
+
+func _panel_tab(title: String) -> Label:
+	var label := _label("")
+	label.name = title
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_constant_override("line_spacing", 0)
+	info_panel.add_child(label)
+	return label
 
 
 func _label(text: String) -> Label:
@@ -613,7 +830,7 @@ func _update_hud() -> void:
 		var level := planet.terrain.sea_level
 		place = "Sobre el mar o hielo" if ground <= level + 0.01 else "Terreno: %.0f m sobre el mar" % (ground - level)
 	var lines := [
-		"",
+		_notice if Time.get_ticks_msec() < _notice_until else "",
 		"%.5f° %s   %.5f° %s   %s" % [absf(lat), "N" if lat >= 0.0 else "S", absf(lon), "E" if lon >= 0.0 else "W", place],
 	]
 	if walking:
@@ -626,11 +843,11 @@ func _update_hud() -> void:
 	else:
 		lines.append("Altura sobre suelo: %s   Distancia: %s" % [_format(camera.ground_clearance), _format(camera.distance)])
 		lines.append("Rumbo: %.0f°   Inclinación: %.0f°" % [fposmod(rad_to_deg(camera.heading), 360.0), rad_to_deg(camera.tilt)])
-	if planet.terrain.params.is_living():
-		# Sampling the climate is cheap but not free: refresh a few times a second.
-		if Engine.get_process_frames() % 15 == 0 or _biome.is_empty():
+	# Sampling the climate is cheap but not free: refresh a few times a second.
+	if Engine.get_process_frames() % 15 == 0 or _biome.is_empty():
+		if planet.terrain.params.is_living():
 			_biome = planet.terrain.biome_at(view.lat, view.lon)
-		lines.append("%s   Plantas: %d" % [_biome, vegetation.plant_count])
+		_update_panel()
 	var solar := clock.local_time(view.lon)
 	var altitude_degrees := rad_to_deg(asin(clampf(Terrain.up(view.lat, view.lon).dot(clock.direction()), -1.0, 1.0)))
 	lines.append("Hora local %02d:%02d   Sol a %+.0f°   Día %d de %d   Tiempo ×%d   Luz: %s" % [
@@ -641,21 +858,7 @@ func _update_hud() -> void:
 		lines.append("Tiempo atmosférico: " + weather.describe())
 	lines.append("FPS: %d   Chunks: %d   Nivel máx: %d   Pendientes: %d" % [Engine.get_frames_per_second(), planet.visible_count, planet.max_visible_level, planet.pending_count])
 	lines.append("")
-	if walking:
-		lines.append_array([
-			"Arrastrar: mirar   Rueda/pellizco: zoom   Clic largo: ir a ese punto   Esc: volver al mapa",
-			"WASD/flechas andar (Shift rápido)  Q/E girar  X/Z subir/bajar (Z en el agua: bucear)  N norte",
-		])
-	else:
-		lines.append_array([
-			"Arrastrar: mover   Rueda/pellizco: zoom   Clic derecho o Shift+arrastrar: girar/inclinar",
-			"Clic largo: situarse en el suelo",
-			"WASD mover  Q/E rumbo  Z/X zoom  N norte  H inicio",
-		])
-	lines.append(", / . bajar o subir el mar (Shift ×10)  B ocultar agua")
-	lines.append("Miniglobo: clic para viajar, brújula para mirar al norte, M ocultar")
-	lines.append("Tiempo: 1/2 más lento o rápido  3 pausa  4/5 hora  6/7 estación  Y mediodía aquí  8 clima  U tipo de luz")
-	lines.append("C colores  V relieve exagerado  T atmósfera  O nubes  K plantas  I ficha  G retícula  L LOD  F malla")
+	lines.append("Tab: sistema, planeta, vida y controles   P: copiar código de vista")
 	hud.text = "\n".join(lines)
 
 

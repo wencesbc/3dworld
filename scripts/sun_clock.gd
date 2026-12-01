@@ -10,7 +10,7 @@ var hours := 0.0                          # since the start
 var season_offset := 0.0                  # manual orbit shift, radians
 
 var _params: PlanetParams
-var _start_longitude := 0.0               # under the star at hour 0
+var start_longitude := 0.0               # under the star at hour 0
 
 
 ## Starts with an afternoon star over `longitude` (radians).
@@ -18,7 +18,7 @@ func reset(params: PlanetParams, longitude: float) -> void:
 	_params = params
 	hours = 0.0
 	season_offset = 0.0
-	_start_longitude = 0.0 if params.tidally_locked else wrapf(longitude - 0.7, -PI, PI)
+	start_longitude = 0.0 if params.tidally_locked else wrapf(longitude - 0.7, -PI, PI)
 
 
 func advance(delta: float) -> void:
@@ -50,7 +50,7 @@ func subsolar_longitude() -> float:
 		return 0.0
 	# Above 90 degrees of tilt the star rises in the west.
 	var spin := -1.0 if _params.axial_tilt > 90.0 else 1.0
-	return wrapf(_start_longitude - spin * TAU * hours / _params.rotation_hours, -PI, PI)
+	return wrapf(start_longitude - spin * TAU * hours / _params.rotation_hours, -PI, PI)
 
 
 func direction() -> Vector3:
@@ -66,7 +66,7 @@ func local_time(longitude: float) -> float:
 ## Moves the clock so that it is noon at a longitude.
 func set_noon(longitude: float) -> void:
 	if not _params.tidally_locked:
-		_start_longitude = wrapf(_start_longitude + longitude - subsolar_longitude(), -PI, PI)
+		start_longitude = wrapf(start_longitude + longitude - subsolar_longitude(), -PI, PI)
 
 
 ## Seasonal temperature shift towards the hemisphere facing the star: thick air

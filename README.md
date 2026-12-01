@@ -108,10 +108,30 @@ En PowerShell, igual con `& $GODOT` en lugar de `"$GODOT"`. La semilla puede ser
 | Bajar / subir el mar (`Shift` ×10) | `,` / `.` |
 | Ocultar el agua | `B` |
 | Mirar al norte | `N` |
-| Miniglobo / ficha del planeta | `M` / `I` |
+| Miniglobo / mostrar u ocultar el panel | `M` / `I` |
+| Cambiar de pestaña (Sistema, Planeta, Vida, Controles) | `Tab` |
+| Copiar el código de vista | `P` |
 | Atmósfera / nubes / plantas y rocas | `T` / `O` / `K` |
 | Colores / relieve exagerado / retícula | `C` / `V` / `G` |
 | Niveles de detalle / malla | `L` / `F` |
+
+El panel de la derecha agrupa la información en pestañas: **Sistema** (estrella y órbita), **Planeta** (cuerpo, atmósfera y superficie), **Vida** (bioma del lugar y especies) y **Controles**. A la izquierda queda el estado en vivo: posición, vista, hora, clima y rendimiento.
+
+## Código de vista (para informar de errores)
+
+`P` (o el botón «Copiar vista») copia al portapapeles un código que guarda la semilla, el preset, el modo (mapa o a pie), la posición, el rumbo, la inclinación o la altura de los ojos, la hora, la estación, el nivel del mar, el clima forzado y las opciones de visualización. También lo escribe en la consola.
+
+```text
+3dw1,seed=1,preset=Tierra,mode=walk,lat=46.5000000,lon=8.0000000,head=200.00,pitch=8.00,...
+```
+
+Para volver a esa vista, pega el código en el campo **Semilla** y pulsa Intro, o arranca con:
+
+```bash
+"$GODOT" --path . -- --view=3dw1,seed=1,preset=Tierra,...
+```
+
+El código no lleva espacios ni caracteres especiales de la terminal, así que se puede pegar sin comillas. Incluye el tamaño de ventana y el sistema operativo solo como referencia: para reproducir el encuadre exacto, usa `--resolution ANCHOxALTO`.
 
 ## Cómo está hecho
 
