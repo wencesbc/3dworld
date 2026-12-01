@@ -9,12 +9,10 @@ uniform vec3 sky_color : source_color = vec3(0.35, 0.6, 1.0);
 uniform bool real_sun = false;
 uniform bool underwater = false;
 uniform float wind = 1.0;
-// This layer only draws plants between these distances from the camera.
-uniform float layer_near = 0.0;
-uniform float layer_far = 1000.0;
 
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
+#include "res://shaders/plant_range.gdshaderinc"
 
 varying vec3 world_normal;
 varying vec3 world_up;
@@ -24,14 +22,15 @@ varying vec3 model_position;
 varying vec3 air_through;
 varying vec3 air_light;
 varying vec3 sun_through;
+varying vec2 keep;
 
 void vertex() {
 	// The camera is at the world origin; MODEL_MATRIX includes the instance.
 	vec3 base = MODEL_MATRIX[3].xyz;
 	float distance_to_eye = length(base);
-	// Plants grow in and shrink out at the edges of the layer.
-	float far_edge = 1.0 - smoothstep(layer_far * 0.85, layer_far, distance_to_eye);
-	float size = distance_to_eye < layer_near ? 0.0 : far_edge;
+	keep = ring_keep(distance_to_eye);
+	// Plants outside the ring collapse to a point and draw nothing.
+	float size = ring_size(keep);
 
 	// Wind, stronger towards the top.
 	float phase = dot(base, vec3(0.13, 0.17, 0.11));
@@ -61,6 +60,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (ring_hidden(keep, FRAGCOORD.xy)) {
+		discard;
+	}
 	vec3 up = normalize(world_up);
 	vec3 normal = normalize(world_normal);
 	// Foliage lets light through: soften towards the ground normal.

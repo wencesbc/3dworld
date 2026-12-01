@@ -5,6 +5,9 @@ class_name PlantMeshes
 ## color when 1, and a shade of the rock color when 0.5.
 
 enum Kind { CONIFER, BROADLEAF, TROPICAL, SAVANNA, BUSH, GRASS, ROCK }
+## FULL near the camera; MEDIUM keeps the shape with fewer leaves and sides;
+## FAR is a silhouette: a trunk and a rounded crown.
+enum Detail { FULL, MEDIUM, FAR }
 
 var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -12,24 +15,27 @@ var _colors := PackedColorArray()
 var _rng := RandomNumberGenerator.new()
 var _bark := Color(0.29, 0.20, 0.13, 0.0)
 var _tint := Color.WHITE
+var _detail := Detail.FULL
 
 
-## Mesh of a species, or of a rock. `detailed` meshes are for plants near the
-## camera.
-static func create(kind: Kind, detailed: bool, genome: PlantGenome = null) -> ArrayMesh:
+## Mesh of a species, or of a rock.
+static func create(kind: Kind, detail: Detail, genome: PlantGenome = null) -> ArrayMesh:
 	var m := PlantMeshes.new()
+	m._detail = detail
 	if kind == Kind.ROCK:
 		m._rng.seed = 983
-		m._rock(detailed)
+		m._rock(detail == Detail.FULL)
 		return m._commit()
 	m._rng.seed = genome.shape_seed
 	m._bark = Color(genome.bark.r, genome.bark.g, genome.bark.b, 0.0)
 	m._tint = genome.tint
-	m._grow(genome, detailed)
+	m._grow(genome)
 	return m._commit()
 
 
-func _grow(g: PlantGenome, detailed: bool) -> void:
+func _grow(g: PlantGenome) -> void:
+	var detailed := _detail != Detail.FAR
+	var full := _detail == Detail.FULL
 	var h := g.height
 	var s := g.spread
 	var r := maxf(g.trunk, 0.02)
@@ -37,17 +43,20 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 	match g.form:
 		PlantGenome.Form.TIERS:
 			if not detailed:
-				_cone(h * 0.1, h, s * 0.9, 5, 0.85)
+				_trunk(Vector3.ZERO, top * 0.2, r, r * 0.6, 3)
+				_cone(h * 0.1, h * 0.6, s * 0.9, 6, 0.8)
+				_cone(h * 0.45, h, s * 0.6, 6, 0.95)
 				return
 			_trunk(Vector3.ZERO, top * 0.8, r, r * 0.15)
-			var tiers := clampi(g.branches, 4, 9)
+			var tiers := clampi(g.branches, 4, 9) if full else clampi(g.branches, 3, 5)
 			for tier in tiers:
 				var part := float(tier) / tiers
 				var low := h * (0.13 + 0.77 * part)
-				_boughs(low, low + h * 1.5 / tiers, s * (1.0 - part * 0.85), 11, 0.68 + part * 0.5)
+				_boughs(low, low + h * 1.5 / tiers, s * (1.0 - part * 0.85), 11 if full else 6, 0.68 + part * 0.5)
 		PlantGenome.Form.CROWN:
 			if not detailed:
-				_blob(top * 0.65, Vector3(s, h * 0.36, s), 0.92, false)
+				_trunk(Vector3.ZERO, top * 0.5, r, r * 0.5, 3)
+				_blob(top * 0.65, Vector3(s, h * 0.36, s), 0.92, true)
 				return
 			var fork := top * 0.4
 			_trunk(Vector3.ZERO, fork, r, r * 0.65)
@@ -59,7 +68,8 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 			_clump(top * 0.84, Vector3(s * 0.66, h * 0.2, s * 0.66), 1.08, g.leaf)
 		PlantGenome.Form.UMBRELLA:
 			if not detailed:
-				_blob(top * 0.82, Vector3(s, h * 0.18, s), 0.92, false)
+				_trunk(Vector3.ZERO, top * 0.8, r, r * 0.5, 3)
+				_blob(top * 0.82, Vector3(s, h * 0.18, s), 0.92, true)
 				return
 			var fork := top * 0.5
 			_trunk(Vector3.ZERO, fork, r, r * 0.65)
@@ -75,8 +85,9 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 				_trunk(lean * 0.5, lean, r * 0.75, r * 0.5)
 				for i in g.branches + 4:
 					_frond(lean, TAU * i / (g.branches + 4) + _rng.randf() * 0.4,
-						s * _rng.randf_range(1.0, 1.5), h * _rng.randf_range(0.08, 0.2), s * 0.2 * g.leaf, 7)
+						s * _rng.randf_range(1.0, 1.5), h * _rng.randf_range(0.08, 0.2), s * 0.2 * g.leaf, 7 if full else 3)
 			else:
+				_trunk(Vector3.ZERO, lean, r, r * 0.5, 3)
 				_blob(lean, Vector3(s, h * 0.14, s), 0.9, false)
 		PlantGenome.Form.CAPS:
 			var count := maxi(g.branches / 2, 1) if detailed else 1
@@ -87,16 +98,17 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 				if detailed:
 					_trunk(foot, head, r * 1.3 * size, r * 0.7 * size)
 				_dome(head - Vector3(0.0, h * 0.08 * size, 0.0), s * size, h * 0.22 * size,
-					12 if detailed else 6, 0.95)
+					12 if full else (8 if detailed else 6), 0.95)
 		PlantGenome.Form.SPIRES:
 			var count := g.branches if detailed else 1
 			for i in count:
 				var size := 1.0 if i == 0 else _rng.randf_range(0.35, 0.75)
 				var foot := Vector3.ZERO if i == 0 else Vector3(cos(i * 2.4), 0.0, sin(i * 2.4)) * s * 0.5
-				_spike(foot, Vector3(foot.x * 0.3, h * size, foot.z * 0.3), s * 0.28 * size, 6 if detailed else 4)
+				_spike(foot, Vector3(foot.x * 0.3, h * size, foot.z * 0.3), s * 0.28 * size, 6 if full else 4)
 		PlantGenome.Form.ORBS:
 			if not detailed:
-				_blob(top * 0.75, Vector3(s * 0.7, h * 0.25, s * 0.7), 0.95, false)
+				_trunk(Vector3.ZERO, top * 0.6, r * 0.6, r * 0.3, 3)
+				_blob(top * 0.75, Vector3(s * 0.7, h * 0.25, s * 0.7), 0.95, true)
 				return
 			for i in g.branches:
 				var angle := TAU * i / g.branches
@@ -109,15 +121,15 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 				_blob(end, Vector3(ball, ball * 1.15, ball), _rng.randf_range(0.95, 1.3), true)
 		PlantGenome.Form.COLUMNS:
 			var thick := maxf(s * 0.22, r)
-			_stem(Vector3.ZERO, top, thick, 8 if detailed else 4)
+			_stem(Vector3.ZERO, top, thick, 8 if full else (5 if detailed else 4))
 			if detailed:
 				for i in g.branches - 2:
 					var angle := i * 2.4
 					var out := Vector3(cos(angle), 0.0, sin(angle))
 					var at := Vector3(0.0, h * _rng.randf_range(0.3, 0.6), 0.0)
 					var elbow := at + out * s * 0.6
-					_stem(at, elbow, thick * 0.55, 6)
-					_stem(elbow, elbow + Vector3(0.0, h * _rng.randf_range(0.2, 0.4), 0.0), thick * 0.55, 6)
+					_stem(at, elbow, thick * 0.55, 6 if full else 4)
+					_stem(elbow, elbow + Vector3(0.0, h * _rng.randf_range(0.2, 0.4), 0.0), thick * 0.55, 6 if full else 4)
 		PlantGenome.Form.CUSHION:
 			if detailed:
 				_clump(Vector3(0.0, h * 0.4, 0.0), Vector3(s * 0.8, h * 0.55, s * 0.8), 0.82, g.leaf)
@@ -139,7 +151,7 @@ func _grow(g: PlantGenome, detailed: bool) -> void:
 			var count := g.branches + 2 if detailed else 4
 			for i in count:
 				_frond(Vector3(0.0, h * 0.05, 0.0), TAU * i / count, s * _rng.randf_range(0.9, 1.4),
-					-h * _rng.randf_range(0.5, 0.95), s * 0.22 * g.leaf, 5 if detailed else 2)
+					-h * _rng.randf_range(0.5, 0.95), s * 0.22 * g.leaf, 5 if full else (3 if detailed else 2))
 
 
 func _leaf_color(shade: float) -> Color:
@@ -222,13 +234,16 @@ func _stem(from: Vector3, to: Vector3, radius: float, sides: int) -> void:
 
 
 ## A tapered limb between two points.
-func _trunk(from: Vector3, to: Vector3, bottom: float, top: float) -> void:
+## Six sides near the camera, four at medium detail, unless given.
+func _trunk(from: Vector3, to: Vector3, bottom: float, top: float, sides := 0) -> void:
+	if sides == 0:
+		sides = 6 if _detail == Detail.FULL else 4
 	var axis := (to - from).normalized()
 	var side := axis.cross(Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.BACK).normalized()
 	var other := axis.cross(side)
-	for i in 6:
-		var a := side * cos(TAU * i / 6.0) + other * sin(TAU * i / 6.0)
-		var b := side * cos(TAU * (i + 1) / 6.0) + other * sin(TAU * (i + 1) / 6.0)
+	for i in sides:
+		var a := side * cos(TAU * i / sides) + other * sin(TAU * i / sides)
+		var b := side * cos(TAU * (i + 1) / sides) + other * sin(TAU * (i + 1) / sides)
 		_triangle(from + a * bottom, from + b * bottom, to + a * top, a, b, a, _bark, _bark, _bark)
 		_triangle(from + b * bottom, to + b * top, to + a * top, b, b, a, _bark, _bark, _bark)
 
@@ -255,9 +270,14 @@ func _boughs(base: float, tip: float, radius: float, count: int, shade: float) -
 
 ## A mass of leaves: a core and many loose leaf sprays around it.
 func _clump(center: Vector3, radius: Vector3, shade: float, leaf: float) -> void:
-	_blob(center, radius * 0.68, shade * 0.72, false)
+	# At medium detail a fuller core makes up for fewer sprays.
+	var full := _detail == Detail.FULL
+	_blob(center, radius * (0.68 if full else 0.85), shade * (0.72 if full else 0.85), not full)
 	# Large leaves: fewer and bigger sprays.
-	for i in int(26.0 / sqrt(leaf)):
+	var sprays := int(26.0 / sqrt(leaf))
+	if not full:
+		sprays = maxi(sprays / 4, 3)
+	for i in sprays:
 		var direction := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()).normalized()
 		var at := center + direction * radius * _rng.randf_range(0.7, 1.12)
 		var size := radius.x * _rng.randf_range(0.28, 0.44) * sqrt(leaf)

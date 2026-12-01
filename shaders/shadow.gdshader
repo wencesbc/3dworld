@@ -9,8 +9,11 @@ uniform float strength = 0.3;
 // Size of the crown and height of its middle, in model meters.
 uniform float crown = 3.0;
 uniform float height = 6.0;
-uniform float layer_far = 380.0;
 uniform float weather_dim = 0.0;
+// Shadows of distant plants are not worth drawing.
+const float SHADOW_FAR = 600.0;
+
+#include "res://shaders/plant_range.gdshaderinc"
 
 varying float fade;
 
@@ -31,9 +34,14 @@ void vertex() {
 	// Pulled towards the camera so uneven ground does not swallow it.
 	position -= normalize(position) * min(length(position) * 0.012, 1.5);
 	float distance_to_eye = length(base);
-	fade = (1.0 - smoothstep(layer_far * 0.6, layer_far * 0.95, distance_to_eye))
-		* smoothstep(0.0, 0.18, sine);
+	// Same cross-fade as the plants, as opacity: shadows blend smoothly.
+	vec2 keep = ring_keep(distance_to_eye);
+	fade = keep.x * keep.y * smoothstep(0.0, 0.18, sine)
+		* (1.0 - smoothstep(SHADOW_FAR * 0.6, SHADOW_FAR, distance_to_eye / lod_scale));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(position, 1.0);
+	if (fade <= 0.0) {
+		POSITION = vec4(0.0);
+	}
 }
 
 void fragment() {

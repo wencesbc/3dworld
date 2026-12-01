@@ -398,6 +398,7 @@ func _process(delta: float) -> void:
 	if not walking:
 		focus = planet.terrain.geodetic_to_ecef(camera.lat, camera.lon, camera.target_height)
 		clearance = camera.distance
+	vegetation.set_field_of_view(street.fov if walking else StreetView.DEFAULT_FOV)
 	vegetation.update_view(view.eye, focus, clearance)
 	_update_atmosphere(view)
 	_update_minimap()

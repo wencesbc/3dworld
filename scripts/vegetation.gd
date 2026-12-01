@@ -1,12 +1,14 @@
 class_name Vegetation
 extends Node3D
-## Plants around the camera, in three rings: grass, detailed trees and simple
-## distant trees. Cells are generated on worker threads and placed relative to
+## Plants around the camera, in rings: grass, then trees at full, medium and
+## far detail. Neighboring rings overlap and cross-fade with a screen dither,
+## so a plant never pops from one mesh to the other. Cells are generated on worker threads and placed relative to
 ## the camera, like the terrain.
 
 const MAX_JOBS := 8
 const UPLOADS_PER_FRAME := 6
 const MAX_CLEARANCE := 2500.0             # higher up, only the ground color
+const MAX_LOD_SCALE := 1.5
 
 
 class Layer:
@@ -16,8 +18,10 @@ class Layer:
 	var earth_spacing: float
 	var near: float                       # drawn between these distances
 	var far: float
+	var near_band := 0.0                  # fade in over [near, near + near_band]
+	var far_band := 0.0                   # fade out over [far - far_band, far]
 	var undergrowth := false
-	var detailed := true
+	var detail := PlantMeshes.Detail.FULL
 	var level := 0
 	var base_level := 0
 	var meshes: Array[Mesh] = []
@@ -54,26 +58,32 @@ var _layers: Array[Layer] = []
 var _jobs: Array[Job] = []
 var _sea := 0.0
 var _disc := PlaneMesh.new()
+var _lod_scale := 1.0
 
 
 func _init() -> void:
 	_disc.size = Vector2(2.0, 2.0)
-	# cell size, base cell size, spacing, near, far, undergrowth, detailed
+	var full := PlantMeshes.Detail.FULL
+	# The fade out band of a ring is the fade in band of the next one, and
+	# they share the same distances, so together they always add up to one.
+	# cell size, base cell size, spacing, near, near band, far, far band, undergrowth, detail
 	for spec in [
-			[24.0, 24.0, 0.9, 0.0, 70.0, true, true],
-			[150.0, 150.0, 7.0, 0.0, 280.0, false, true],
-			[600.0, 150.0, 7.0, 280.0, 2400.0, false, false]]:
+			[24.0, 24.0, 0.9, 0.0, 0.0, 70.0, 15.0, true, full],
+			[150.0, 150.0, 7.0, 0.0, 0.0, 300.0, 50.0, false, full],
+			[300.0, 150.0, 7.0, 250.0, 50.0, 900.0, 100.0, false, PlantMeshes.Detail.MEDIUM],
+			[600.0, 150.0, 7.0, 800.0, 100.0, 2400.0, 400.0, false, PlantMeshes.Detail.FAR]]:
 		var layer := Layer.new()
 		layer.cell_size = spec[0]
 		layer.base_size = spec[1]
 		layer.earth_spacing = spec[2]
 		layer.near = spec[3]
-		layer.far = spec[4]
-		layer.undergrowth = spec[5]
-		layer.detailed = spec[6]
+		layer.near_band = spec[4]
+		layer.far = spec[5]
+		layer.far_band = spec[6]
+		layer.undergrowth = spec[7]
+		layer.detail = spec[8]
 		layer.material.shader = preload("res://shaders/plant.gdshader")
-		layer.material.set_shader_parameter("layer_near", layer.near)
-		layer.material.set_shader_parameter("layer_far", layer.far)
+		_set_range(layer.material, layer)
 		_layers.append(layer)
 
 
@@ -93,6 +103,7 @@ func set_planet(p_terrain: Terrain) -> void:
 		layer.base_level = _level_for(layer.base_size)
 		layer.material.set_shader_parameter("foliage", Appearance.as_vector(Appearance.foliage(terrain.params)))
 		layer.material.set_shader_parameter("rock", Appearance.as_vector(Appearance.rock(terrain.params)))
+		layer.material.set_shader_parameter("lod_scale", _scale_of(layer))
 
 
 func materials() -> Array[ShaderMaterial]:
@@ -109,17 +120,48 @@ func _grow_species(layer: Layer, crowding: float) -> void:
 	layer.shadows.clear()
 	for kind in PlantMeshes.Kind.size():
 		var genome: PlantGenome = genomes[kind] if kind < genomes.size() else null
-		layer.meshes.append(PlantMeshes.create(kind, layer.detailed, genome))
+		layer.meshes.append(PlantMeshes.create(kind, layer.detail, genome))
 		var shadow: ShaderMaterial = null
 		# Crown radius and height of its middle; ground cover casts none.
 		var size := Vector2(1.1, 0.4) if genome == null else Vector2(genome.spread, genome.height * 0.55)
-		if layer.detailed and kind != PlantMeshes.Kind.GRASS:
+		if layer.detail != PlantMeshes.Detail.FAR and kind != PlantMeshes.Kind.GRASS:
 			shadow = ShaderMaterial.new()
 			shadow.shader = preload("res://shaders/shadow.gdshader")
 			shadow.set_shader_parameter("crown", size.x)
 			shadow.set_shader_parameter("height", size.y)
-			shadow.set_shader_parameter("layer_far", layer.far)
+			_set_range(shadow, layer)
+			shadow.set_shader_parameter("lod_scale", _scale_of(layer))
 		layer.shadows.append(shadow)
+
+
+func _set_range(material: ShaderMaterial, layer: Layer) -> void:
+	material.set_shader_parameter("layer_near", layer.near)
+	material.set_shader_parameter("layer_far", layer.far)
+	material.set_shader_parameter("near_band", layer.near_band)
+	material.set_shader_parameter("far_band", layer.far_band)
+	# Grass and the farthest trees have no ring behind them.
+	material.set_shader_parameter("far_shrinks", layer.undergrowth or layer.detail == PlantMeshes.Detail.FAR)
+
+
+## Zooming in makes plants look bigger: every ring reaches further, by up to
+## `MAX_LOD_SCALE`. `fov` in degrees; 70 is the normal view on foot.
+func set_field_of_view(fov: float) -> void:
+	var scale := clampf(tan(deg_to_rad(70.0) * 0.5) / tan(deg_to_rad(fov) * 0.5), 1.0, MAX_LOD_SCALE)
+	# In steps, so that zooming does not reshuffle cells all the time.
+	scale = snappedf(scale, 0.25)
+	if scale == _lod_scale:
+		return
+	_lod_scale = scale
+	for layer in _layers:
+		layer.material.set_shader_parameter("lod_scale", _scale_of(layer))
+		for shadow in layer.shadows:
+			if shadow != null:
+				shadow.set_shader_parameter("lod_scale", _scale_of(layer))
+
+
+## Grass is dense and small: reaching further costs a lot for little.
+func _scale_of(layer: Layer) -> float:
+	return 1.0 if layer.undergrowth else _lod_scale
 
 
 func set_parameter(parameter: String, value: Variant) -> void:
@@ -167,7 +209,7 @@ func update_view(eye: PackedFloat64Array, focus: PackedFloat64Array, clearance: 
 		for key in wanted:
 			if not layer.cells.has(key):
 				# Distance in cells, so every layer fills from the inside out.
-				requests.append([wanted[key] / layer.far, layer, key])
+				requests.append([wanted[key] / (layer.far * _scale_of(layer)), layer, key])
 
 	requests.sort_custom(func(first, second): return first[0] < second[0])
 	var started := 0
@@ -202,7 +244,9 @@ func _cells_around(layer: Layer, focus: PackedFloat64Array) -> Dictionary:
 	var cells_per_side := 1 << layer.level
 	var span := 2.0 / cells_per_side
 	var size := terrain.a * span * PI / 4.0
-	var reach := int(ceil(layer.far / size)) + 1
+	var far := layer.far * _scale_of(layer)
+	var near := layer.near * _scale_of(layer)
+	var reach := int(ceil(far / size)) + 1
 	var home_i := int((here[1] + 1.0) / span)
 	var home_j := int((here[2] + 1.0) / span)
 
@@ -221,7 +265,8 @@ func _cells_around(layer: Layer, focus: PackedFloat64Array) -> Dictionary:
 			var dy: float = (c[1] - y / length) * terrain.a
 			var dz: float = (c[2] - z / length) * terrain.a
 			var distance := sqrt(dx * dx + dy * dy + dz * dz)
-			if distance < layer.far + size * 0.75:
+			# Cells wholly inside the near edge would draw nothing.
+			if distance < far + size * 0.75 and distance + size * 0.75 > near:
 				result[Vector3i(there[0], i, j)] = distance
 	return result
 
