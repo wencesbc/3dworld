@@ -1,0 +1,124 @@
+# 3dworld
+
+Por **Wenceslao Bernardez (ValaV)**.
+
+Experimento: planetas procedurales a escala 1:1, generados a partir de una semilla, en Godot 4.
+
+La semilla decide la estrella, la órbita y la masa. De ahí salen la gravedad, el campo magnético, la atmósfera, la temperatura y los líquidos, y de ellos el relieve, el clima y la vegetación.
+
+## Qué incluye
+
+- **Física del sistema:** estrella única (clases M, K, G, F y A), distancia, gravedad, rotación, inclinación del eje, campo magnético y atmósfera. Son modelos simplificados, no una simulación.
+- **Terreno:** continentes, cordilleras, fosas, valles, volcanes, cañones y cráteres, según el tipo de planeta.
+- **Agua:** mares, ríos y lagos; agua, hielo o metano según presión y temperatura.
+- **Vida:** biomas por temperatura y humedad, y especies de plantas propias de cada planeta (la gravedad alta produce plantas bajas y robustas).
+- **Cielo:** dispersión atmosférica, nubes, día y noche, estaciones, lluvia, nieve, tormentas y polvo.
+- **Vistas:** globo tipo Google Earth, vista a pie con buceo, y miniglobo con brújula.
+- **Presets:** Tierra, Marte, Venus, Mercurio, Luna y Titán. Su física usa valores reales aproximados y su relieve está calibrado a mano; la geografía es procedural.
+
+## Requisitos
+
+- [Godot 4.7.2, versión .NET](https://godotengine.org/download). La versión estándar no puede ejecutar el proyecto.
+- SDK de .NET 10.
+
+Solo se ha probado en macOS con un Apple M4 Pro.
+
+## Ejecutar
+
+Con el editor: abre `project.godot` en Godot .NET y pulsa F5.
+
+Desde la terminal (macOS):
+
+```bash
+git clone https://github.com/wencesbc/3dworld.git
+cd 3dworld
+GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot
+
+dotnet build 3dworld.csproj
+"$GODOT" --headless --path . --import   # solo la primera vez
+"$GODOT" --path .
+```
+
+El proyecto arranca en el preset Tierra. Para empezar con otro:
+
+```bash
+"$GODOT" --path . -- --preset=Marte
+"$GODOT" --path . -- --seed=2684
+```
+
+La semilla puede ser un número o cualquier texto.
+
+## Controles
+
+### Mapa
+
+| Acción | Control |
+|---|---|
+| Mover el globo | arrastrar, `WASD` |
+| Zoom | rueda, pellizco, `Z` / `X`, doble clic |
+| Girar e inclinar | clic derecho o `Shift` + arrastrar, `Q` / `E` |
+| Bajar al suelo | mantener clic izquierdo |
+| Volver a la vista inicial | `H` |
+
+### A pie
+
+| Acción | Control |
+|---|---|
+| Mirar | arrastrar |
+| Andar o nadar | `WASD` o flechas, `Shift` para ir rápido |
+| Girar | `Q` / `E` |
+| Subir y bajar; bucear | `X` / `Z` |
+| Ir a otro punto | mantener clic izquierdo |
+| Volver al mapa | `Esc` |
+
+### Planeta, tiempo y vista
+
+| Acción | Control |
+|---|---|
+| Planeta aleatorio / con vida | `R` / `J` |
+| Tiempo más lento / rápido / pausa | `1` / `2` / `3` |
+| Retroceder / avanzar la hora | `4` / `5` |
+| Retroceder / avanzar la estación | `6` / `7` |
+| Mediodía en el lugar actual | `Y` |
+| Tipo de luz (automática, real, fija) | `U` |
+| Forzar el clima | `8` |
+| Bajar / subir el mar (`Shift` ×10) | `,` / `.` |
+| Ocultar el agua | `B` |
+| Mirar al norte | `N` |
+| Miniglobo / ficha del planeta | `M` / `I` |
+| Atmósfera / nubes / plantas y rocas | `T` / `O` / `K` |
+| Colores / relieve exagerado / retícula | `C` / `V` / `G` |
+| Niveles de detalle / malla | `L` / `F` |
+
+## Cómo está hecho
+
+| Carpeta | Contenido |
+|---|---|
+| `csharp/` | Altura, mallas, ríos, clima y colocación de plantas (en hilos) |
+| `scripts/` | Física del planeta, quadtree sobre cubo-esfera, cámaras, vegetación, interfaz |
+| `shaders/` | Superficie, atmósfera, nubes, agua, plantas y cielo |
+
+Las posiciones se calculan en 64 bits y la cámara permanece en el origen, para evitar temblores a escala planetaria sin compilar Godot en doble precisión.
+
+## Limitaciones conocidas
+
+- Los bosques densos pueden bajar a unos 50 FPS en el equipo de prueba (`K` oculta las plantas).
+- Los ríos se ven escalonados a media distancia y no hay erosión real.
+- Las montañas no proyectan sombra; la sombra de árboles y rocas es aproximada.
+- La lluvia y la nieve no mojan ni se acumulan.
+- No hay fauna, lunas, anillos ni sistemas con varias estrellas.
+
+## Licencia
+
+[PolyForm Noncommercial 1.0.0 con un término adicional de atribución](LICENSE.md). Puedes usar, modificar y distribuir el código para fines no comerciales. El uso comercial requiere permiso del autor.
+
+Crédito obligatorio:
+
+> 3dworld by Wenceslao Bernardez (ValaV) - https://github.com/wencesbc/3dworld
+
+- **Si distribuyes el programa o una obra basada en él:** debe mostrar el crédito en pantalla, incluir la licencia y la línea `Required Notice` de [LICENSE.md](LICENSE.md), e indicar si lo has modificado.
+- **Si publicas contenido generado** (imágenes, vídeos, directos, mapas o datos exportados): el crédito debe aparecer en el propio contenido o junto a él, por ejemplo en la descripción.
+
+Este resumen no sustituye al texto de la licencia. Al restringir el uso comercial, el código es de fuente disponible, pero no «open source» según la definición de la OSI.
+
+Proyecto desarrollado con ayuda de Claude Code.

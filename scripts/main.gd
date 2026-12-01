@@ -1,6 +1,8 @@
 extends Node3D
 
 const DEFAULT_SEED := 1
+## Required by the license: keep it visible. See LICENSE.md.
+const CREDIT := "3dworld by Wenceslao Bernardez (ValaV) - github.com/wencesbc/3dworld"
 
 var planet: Planet
 var vegetation: Vegetation
@@ -509,6 +511,12 @@ func _build_interface() -> void:
 	minimap.north_requested.connect(face_north)
 	layer.add_child(minimap)
 	minimap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 12)
+
+	var credit := _label(CREDIT)
+	credit.add_theme_font_size_override("font_size", 13)
+	layer.add_child(credit)
+	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	var column := VBoxContainer.new()
 	column.position = Vector2(16, 12)
