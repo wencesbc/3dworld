@@ -13,6 +13,7 @@ uniform float wind = 1.0;
 #include "res://shaders/clouds.gdshaderinc"
 #include "res://shaders/atmosphere.gdshaderinc"
 #include "res://shaders/plant_range.gdshaderinc"
+#include "res://shaders/terrain_shadow.gdshaderinc"
 
 varying vec3 world_normal;
 varying vec3 world_up;
@@ -50,6 +51,10 @@ void vertex() {
 	world_up = MODEL_MATRIX[1].xyz;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	sun_through = atmo_sunlight(dot(normalize(world_up), light_direction));
+	// The whole plant shares the light at its foot: a few steps are enough.
+	if (size > 0.0) {
+		sun_through *= relief_light(base + normalize(world_up) * 2.0, light_direction, 16);
+	}
 	air_through = vec3(1.0);
 	air_light = vec3(0.0);
 	// Negligible for nearby plants.

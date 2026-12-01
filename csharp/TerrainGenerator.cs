@@ -229,6 +229,38 @@ public partial class TerrainGenerator : RefCounted
 		return image;
 	}
 
+	/// <summary>
+	/// Square map of the surface (ground, river, lake or sea) around a point, on
+	/// its tangent plane: used to cast the shadows of the relief. Row j, column i
+	/// is at center + east * x + north * y, with x and y from -extent/2 to
+	/// extent/2. Heights are above the ellipsoid; drops with curvature are left
+	/// to the shader.
+	/// </summary>
+	/// <param name="center">Point on the ellipsoid, absolute, meters.</param>
+	public Image ReliefMap(double cx, double cy, double cz, Vector3 east, Vector3 north,
+		double extent, int cells, double waterLevel)
+	{
+		var data = new float[cells * cells];
+		double cell = extent / cells;
+		System.Threading.Tasks.Parallel.For(0, cells, j =>
+		{
+			double y = ((j + 0.5) / cells - 0.5) * extent;
+			for (int i = 0; i < cells; i++)
+			{
+				double x = ((i + 0.5) / cells - 0.5) * extent;
+				double px = (cx + east.X * x + north.X * y) / _a;
+				double py = (cy + east.Y * x + north.Y * y) / _b;
+				double pz = (cz + east.Z * x + north.Z * y) / _a;
+				double length = Math.Sqrt(px * px + py * py + pz * pz);
+				double h = SurfaceHeight(px / length, py / length, pz / length, cell);
+				data[j * cells + i] = (float)Math.Max(h, waterLevel);
+			}
+		});
+		var bytes = new byte[data.Length * sizeof(float)];
+		Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
+		return Image.CreateFromData(cells, cells, false, Image.Format.Rf, bytes);
+	}
+
 	/// <summary>Mesh arrays of a quadtree chunk, with vertices relative to its center.</summary>
 	/// <param name="size">Approximate edge length in meters.</param>
 	/// <param name="direction">Unit-sphere direction of the chunk center.</param>

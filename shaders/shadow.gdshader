@@ -14,6 +14,7 @@ uniform float weather_dim = 0.0;
 const float SHADOW_FAR = 600.0;
 
 #include "res://shaders/plant_range.gdshaderinc"
+#include "res://shaders/terrain_shadow.gdshaderinc"
 
 varying float fade;
 
@@ -39,6 +40,10 @@ void vertex() {
 	fade = keep.x * keep.y * smoothstep(0.0, 0.18, sine)
 		* (1.0 - smoothstep(SHADOW_FAR * 0.6, SHADOW_FAR, distance_to_eye / lod_scale));
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(position, 1.0);
+	// No plant shadow inside the shadow of a mountain.
+	if (fade > 0.0) {
+		fade *= relief_light(base + up * 2.0, light_direction, 12);
+	}
 	if (fade <= 0.0) {
 		POSITION = vec4(0.0);
 	}

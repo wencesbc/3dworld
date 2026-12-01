@@ -11,6 +11,7 @@ var street: StreetView
 var long_press: LongPress
 var clock := SunClock.new()
 var weather := Weather.new()
+var relief := ReliefShadow.new()
 var precipitation: Precipitation
 var minimap: Minimap
 var environment: Environment
@@ -138,6 +139,7 @@ func generate(seed_text: String, preset := "") -> void:
 	_weather_settled = false
 	minimap.set_planet(terrain)
 	vegetation.set_planet(terrain)
+	relief.set_planet(terrain)
 	seed_edit.text = seed_text
 	for i in preset_list.item_count:
 		if preset_list.get_item_text(i) == preset or (preset.is_empty() and i == 0):
@@ -398,6 +400,9 @@ func _process(delta: float) -> void:
 	if not walking:
 		focus = planet.terrain.geodetic_to_ecef(camera.lat, camera.lon, camera.target_height)
 		clearance = camera.distance
+	# On the map the camera looks at things about its distance away.
+	var reach: float = view.ground_clearance if walking else maxf(camera.ground_clearance, camera.distance * 0.5)
+	relief.update(view.lat, view.lon, reach, view.eye)
 	vegetation.set_field_of_view(street.fov if walking else StreetView.DEFAULT_FOV)
 	vegetation.update_view(view.eye, focus, clearance)
 	_update_atmosphere(view)
